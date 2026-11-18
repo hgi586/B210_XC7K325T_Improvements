@@ -29,9 +29,10 @@ module adc_monitor_tb;
   task peek(input [7:0] a, output [63:0] d);
     begin @(posedge clk); rb_addr <= a; repeat (3) @(posedge clk); d = rb_data; end
   endtask
-  // drive n samples
+  // drive n samples; inputs change on the falling edge, so the DUT's
+  // posedge sampling never races the testbench (Icarus 12 counted 4 of 5)
   task drive(input [11:0] a, input [11:0] b, input [11:0] c, input [11:0] d, input integer n);
-    begin i0 = a; q0 = b; i1 = c; q1 = d; repeat (n) @(posedge clk); i0 = 0; q0 = 0; i1 = 0; q1 = 0; end
+    begin @(negedge clk); i0 = a; q0 = b; i1 = c; q1 = d; repeat (n) @(negedge clk); i0 = 0; q0 = 0; i1 = 0; q1 = 0; end
   endtask
 
   reg [63:0] r;
