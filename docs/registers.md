@@ -64,4 +64,48 @@ channel streaming that channel is in slot 0; with two, UHD channel 0 is in slot
 `peak` is the largest |I| or |Q| (0..2048); `over_count` counts samples with
 |I| or |Q| ≥ THRESH; `sticky` is set by the first such sample.
 
-Registers 96–255 are reserved for future blocks.
+## Signal detectors, `fpga/top/b200/detect_monitor.v` (v1.0)
+
+`ofdmdet_core` (cyclic-prefix delay-and-correlate with a frame profile in
+block RAM) and `pwrdet_core` (average power, peak, clipping, threshold), the
+same cores as the RFNoC blocks of `rfnoc-ofdmdet` and `rfnoc-pwrdet`
+(`fpga/lib/detect/`). They take one data slot of the raw samples, as sc16
+(16 × the 12-bit value). `radio_rst` resets the configuration too:
+reconfigure after a master clock rate change.
+
+Numerology for the DJI video downlink (`STEP` = 4 × rate / 15.36 MSa/s, so the
+profile is 9600 entries, 137 per symbol, at every rate):
+
+| Rate (MSa/s) | N | L | PERIOD_INT (2.5 ms) | STEP |
+|---|---|---|---|---|
+| 15.36 | 512 | 36 | 38400 | 4 |
+| 30.72 | 1024 | 72 | 76800 | 8 |
+| 61.44 | 2048 | 144 | 153600 | 16 |
+
+| N | Write | Readback |
+|---|---|---|
+| 96 | CTRL: bit0 start an ofdmdet run, bit1 stop, bit2 clear pwrdet stats, bit3 reset the pwrdet average | `{"DETM", major, minor}` |
+| 97 | CONFIG: [0] slot (0: rx0, 1: rx1), [1] strobe on fp_gpio, [4:2] its pin (0–7), [5] strobe source (0: pwrdet `over_now`, 1: ofdmdet frame start, 64 samples) | `{NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], 0, config[5:0]}` |
+| 98 | N, 1 .. 4096 (default 512) | `{frame_count[31:0], 0, saturated, done, running}` |
+| 99 | L, 1 .. 1024 (default 36) | t0: device time of the run's first sample |
+| 100 | PERIOD_INT, ≥ 8 (default 38400) | fetched entry `{C.im[31:0], C.re[31:0]}` |
+| 101 | PERIOD_FRAC [15:0] (default 0) | `{valid, 0, addr[15:0], E[31:0]}` of the fetched entry |
+| 102 | STEP [7:0], ≥ 1 (default 4) | `{N, L}` |
+| 103 | PROFILE_LEN, 1 .. 16384 (default 9600) | `{PERIOD_INT, 0, PERIOD_FRAC}` |
+| 104 | NUM_FRAMES, 0 = until stopped (default 400) | `{STEP, PROFILE_LEN}` |
+| 105 | SHIFT [5:0] (default 10) | `{NUM_FRAMES, SHIFT}` |
+| 106 | PROF_ADDR: fetch this profile entry into readbacks 100–101 | |
+| 112 | PWR_AVG_SHIFT [3:0] (default 10) | `{peak_power[31:0], avg_power[31:0]}` |
+| 113 | PWR_THRESH (default 0xFFFFFFFF: never) | `{over_events[31:0], clip_count[31:0]}` |
+| 114 | PWR_CLIP [15:0], sc16 units (default 32000) | `{0, clip_sticky, over_sticky, over_now, sample_count[31:0]}` |
+| 115 | | device time of the last rising edge of `over_now` |
+| 116 | | `{AVG_SHIFT, THRESH}` |
+| 117 | | `{0, CLIP}` |
+
+A run: write 98–105, write 1 to 96, poll 98 until `done`, then for each entry
+write its address to 106 and read 101 (until `valid`) and 100. t0 is the
+`vita_time` of sample n = 0 of the run, on the raw tap; the host stream has a
+constant extra delay through the DDC (droop compensation, wide-band FIR), to
+calibrate once. The frame-start strobe is the way to check it on a scope.
+
+Registers 128–255 are reserved for future blocks.

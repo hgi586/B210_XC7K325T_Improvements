@@ -2,9 +2,9 @@
 LIB := ../lib
 TOP := ../top/b200
 
-.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat clean
+.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor clean
 
-all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat
+all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor
 
 gnss_pps_telemetry:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/gnss_pps_telemetry.v \
@@ -67,6 +67,12 @@ cordic_sat:
 	iverilog -g2012 -o build/$@.vvp $@_tb.v $(LIB)/dsp/cordic_z24.v $(LIB)/dsp/cordic_stage.v
 	vvp -n build/$@.vvp | tee build/$@.log
 	@grep -q '^PASS' build/$@.log
+
+DETECT := $(LIB)/detect
+detect_monitor:
+	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/detect_monitor.v $(DETECT)/ofdmdet_core.v $(DETECT)/pwrdet_core.v
+	python3 detect_monitor.py build/$@.vvp build | tee build/$@.log
+	@grep -q '^PASS$$' build/$@.log
 
 clean:
 	rm -rf build/*.vvp build/*.log

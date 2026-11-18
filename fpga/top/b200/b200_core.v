@@ -375,7 +375,9 @@ module b200_core
    wire        r0_user_set_stb;
    wire [7:0]  r0_user_set_addr, r0_user_rb_addr;
    wire [31:0] r0_user_set_data;
-   wire [63:0] r0_user_rb_data, r0_tel_rb_data, r0_adc_rb_data;
+   wire [63:0] r0_user_rb_data, r0_tel_rb_data, r0_adc_rb_data, r0_det_rb_data;
+   wire [63:0] r0_vita_time;        // radio 0 device time, radio_clk domain
+   wire [9:0]  r0_fp_gpio_out, r0_fp_gpio_ddr;
    wire [7:0]  gps_bridge_tx_byte, gps_bridge_rx_byte;
    wire        gps_bridge_tx_valid, gps_bridge_rx_valid;
    assign fe0_gpio_out = fe0_gpio_out32[7:0];
@@ -393,7 +395,8 @@ module b200_core
       .radio_clk(radio_clk), .radio_rst(radio_rst),
       .rx(rx0), .tx(tx0), .pps(pps), .time_sync(time_sync_r),
       .fe_gpio_in(32'h00000000), .fe_gpio_out(fe0_gpio_out32), .fe_gpio_ddr(/* Always assumed to be outputs */),
-      .fp_gpio_in(fp_gpio_in), .fp_gpio_out(fp_gpio_out), .fp_gpio_ddr(fp_gpio_ddr),
+      .fp_gpio_in(fp_gpio_in), .fp_gpio_out(r0_fp_gpio_out), .fp_gpio_ddr(r0_fp_gpio_ddr),
+      .vita_time_r(r0_vita_time),
       .bus_clk(bus_clk), .bus_rst(bus_rst),
       .tx_tdata(r0_tx_tdata), .tx_tlast(r0_tx_tlast), .tx_tvalid(r0_tx_tvalid), .tx_tready(r0_tx_tready),
       .rx_tdata(r0_rx_tdata), .rx_tlast(r0_rx_tlast),  .rx_tvalid(r0_rx_tvalid), .rx_tready(r0_rx_tready),
@@ -444,7 +447,26 @@ module b200_core
       .rb_addr(r0_user_rb_addr), .rb_data(r0_adc_rb_data),
       .rx0(rx0), .rx1(rx1));
 
-   assign r0_user_rb_data = (r0_user_rb_addr >= 8'd64 && r0_user_rb_addr < 8'd96) ? r0_adc_rb_data : r0_tel_rb_data;
+   /*******************************************************************
+    * Signal detectors (ofdmdet, pwrdet) on the raw samples, radio 0's
+    * user settings bus, registers 96-127. The optional scope strobe
+    * takes over one fp_gpio pin (CONFIG bits 1-4), else UHD owns it.
+    ******************************************************************/
+   wire        det_strobe;
+   wire [9:0]  det_strobe_mask;
+   detect_monitor #(.BASE(8'd96)) detect_monitor (
+      .clk(radio_clk), .rst(radio_rst),
+      .set_stb(r0_user_set_stb), .set_addr(r0_user_set_addr), .set_data(r0_user_set_data),
+      .rb_addr(r0_user_rb_addr), .rb_data(r0_det_rb_data),
+      .rx0(rx0), .rx1(rx1), .vita_time(r0_vita_time),
+      .strobe(det_strobe), .strobe_mask(det_strobe_mask));
+
+   assign fp_gpio_out = (r0_fp_gpio_out & ~det_strobe_mask) | ({10{det_strobe}} & det_strobe_mask);
+   assign fp_gpio_ddr = r0_fp_gpio_ddr | det_strobe_mask;
+
+   assign r0_user_rb_data = (r0_user_rb_addr >= 8'd64 && r0_user_rb_addr < 8'd96)  ? r0_adc_rb_data :
+                            (r0_user_rb_addr >= 8'd96 && r0_user_rb_addr < 8'd128) ? r0_det_rb_data :
+                                                                                     r0_tel_rb_data;
 
    // Host UART bridge: raw bytes to/from the GPS module for stock UHD.
    // Baud: the telemetry override (the normal case for the u-blox), else

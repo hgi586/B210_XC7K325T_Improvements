@@ -32,6 +32,7 @@ module radio_legacy
    output [63:0] resp_tdata, output resp_tlast, output resp_tvalid, input resp_tready,
 
    output reg [63:0] vita_time_b,
+   output [63:0] vita_time_r,    // device time in the radio_clk domain, sample-exact
 
    // User settings bus brought out when USER_SETTINGS == 2 (radio_clk domain)
    output user_set_stb, output [7:0] user_set_addr, output [31:0] user_set_data,
@@ -160,6 +161,7 @@ module radio_legacy
       .set_stb(set_stb), .set_addr(set_addr), .set_data(set_data),
       .vita_time(vita_time), .vita_time_lastpps(vita_time_lastpps),
       .sync_out());
+   assign vita_time_r = vita_time;
 
    wire [31:0] debug_radio_ctrl_proc;
    radio_ctrl_proc radio_ctrl_proc
