@@ -203,4 +203,18 @@ set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_in
 set_false_path -from [get_clocks codec_data_clk_p] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 set_false_path -from [get_clocks -of_objects [get_pins b200_io_i0/BUFR_inst/O]] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 
+# radio_clk is a BUFGMUX of DATA_CLK (BUFG, one channel) and DATA_CLK / 2
+# (BUFR, two channels). Without its own clocks every radio_clk register was
+# timed as launched by one input and captured by the other, which the mux
+# never does: ~105k false hold paths (WHS -1.1 ns) that Vivado 2026.2's router
+# detoured until it failed on congestion. Name the two mux outputs, make them
+# exclusive (UG903 clock-mux pattern) and keep them apart from the bus clock,
+# as the false paths above do for the mux inputs. The real crossing, the IOB
+# capture registers (DATA_CLK) into radio_clk, stays timed.
+create_generated_clock -name radio_clk_siso -divide_by 1 -source [get_pins b200_io_i0/BUFGMUX_inst/I0] [get_pins b200_io_i0/BUFGMUX_inst/O]
+create_generated_clock -name radio_clk_mimo -divide_by 1 -add -master_clock rx_clk_mimo_bufr -source [get_pins b200_io_i0/BUFGMUX_inst/I1] [get_pins b200_io_i0/BUFGMUX_inst/O]
+set_clock_groups -physically_exclusive -group radio_clk_siso -group radio_clk_mimo
+set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks {radio_clk_siso radio_clk_mimo}]
+set_false_path -from [get_clocks {radio_clk_siso radio_clk_mimo}] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
+
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
