@@ -81,26 +81,47 @@ module b200_io (
     .C(rx_clk_bufr), .CE(1'b1), .R(1'b0), .S(1'b0),
     .D(rx_frame), .Q1(rx_frame_rising), .Q2(rx_frame_falling));
 
+  reg [11:0] rx_i0_p, rx_q0_p, rx_i1_p, rx_q1_p;
+  reg        rx_stb_p;
   always @(posedge rx_clk_bufr or posedge radio_rst) begin
     if (radio_rst) begin
-      rx_stb <= 1'b0;
+      rx_stb_p <= 1'b0;
     end else begin
       if (mimo_sync) begin
         if (rx_frame_rising) begin
-          rx_i0 <= rx_i;
-          rx_q0 <= rx_q;
+          rx_i0_p <= rx_i;
+          rx_q0_p <= rx_q;
         end else begin
-          rx_i1 <= rx_i;
-          rx_q1 <= rx_q;
+          rx_i1_p <= rx_i;
+          rx_q1_p <= rx_q;
         end
-        rx_stb  <= ~rx_frame_rising;
+        rx_stb_p  <= ~rx_frame_rising;
       end else begin
-        rx_i0   <= rx_i;
-        rx_q0   <= rx_q;
-        rx_i1   <= rx_i;
-        rx_q1   <= rx_q;
-        rx_stb  <= 1'b1;
+        rx_i0_p   <= rx_i;
+        rx_q0_p   <= rx_q;
+        rx_i1_p   <= rx_i;
+        rx_q1_p   <= rx_q;
+        rx_stb_p  <= 1'b1;
       end
+    end
+  end
+
+  // Hand-off to radio_clk on the falling edge of DATA_CLK. radio_clk comes
+  // through the BUFGMUX (and the BUFR for DATA_CLK / 2), so its edges arrive
+  // ~1.4 ns after rx_clk_bufr's: launched on the rising edge, the crossing
+  // had ~0 hold margin left to the router (-7 ps to +34 ps by build).
+  // Launched half a period earlier it has ~T/2 of hold and ~T/2 of setup
+  // (8.1 ns at 61.44 MHz). radio_clk still takes the same sample on the
+  // same edge: no extra latency, same slot pairing with two channels.
+  always @(negedge rx_clk_bufr or posedge radio_rst) begin
+    if (radio_rst) begin
+      rx_stb <= 1'b0;
+    end else begin
+      rx_i0  <= rx_i0_p;
+      rx_q0  <= rx_q0_p;
+      rx_i1  <= rx_i1_p;
+      rx_q1  <= rx_q1_p;
+      rx_stb <= rx_stb_p;
     end
   end
 
