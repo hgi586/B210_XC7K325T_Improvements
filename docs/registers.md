@@ -50,7 +50,7 @@ driving a pin the GPS module also drives is contention. `gnss_status
 
 ## ADC overload monitor, `fpga/top/b200/adc_monitor.v` (v1.0)
 
-Raw AD9361 samples (before DC/IQ correction), both data slots. Slot n is
+Raw AD9361 samples (the samples the DDC gets), both data slots. Slot n is
 radio n, i.e. UHD channel n; with one channel streaming both slots carry it.
 (Before the `b200_io` two-channel word-order fix, UHD channel 0's antenna
 showed up in slot 1 with two channels; see technical-notes.md.)
@@ -70,9 +70,18 @@ showed up in slot 1 with two channels; see technical-notes.md.)
 `ofdmdet_core` (cyclic-prefix delay-and-correlate with a frame profile in
 block RAM) and `pwrdet_core` (average power, peak, clipping, threshold), the
 same cores as the RFNoC blocks of `rfnoc-ofdmdet` and `rfnoc-pwrdet`
-(`fpga/lib/detect/`). They take one data slot of the raw samples (slot n = UHD channel n), as sc16
-(16 × the 12-bit value). `radio_rst` resets the configuration too:
-reconfigure after a master clock rate change.
+(`fpga/lib/detect/`). They take one data slot of the raw samples (slot n =
+UHD channel n), as sc16 (16 × the 12-bit value). `radio_rst` resets the
+configuration too: reconfigure after a master clock rate change.
+
+The B210 FPGA has no DC or IQ correction: those are done in the AD9361 (BB
+DC tracking and RX quadrature tracking), which UHD enables by default. Keep
+them on (`set_rx_dc_offset(true)`, `set_rx_iq_balance(true)`, or do not call
+them). Measured at 915 MHz, 17 dB gain, no signal: with DC tracking off the
+AD9361's DC (about 210 sc16, 13 LSB of 12 bits, on UHD channel 0) is 60×
+the noise power and dominates the tap: ofdmdet reads rho ≈ 0.98 on noise
+alone and pwrdet reads the DC. With it on, rho ≈ 0.02 and pwrdet agrees
+with the streamed samples within 1 %.
 
 Numerology for the DJI video downlink (`STEP` = 4 × rate / 15.36 MSa/s, so the
 profile is 9600 entries, 137 per symbol, at every rate):

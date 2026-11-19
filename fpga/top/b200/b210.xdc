@@ -216,5 +216,10 @@ create_generated_clock -name radio_clk_mimo -divide_by 1 -add -master_clock rx_c
 set_clock_groups -physically_exclusive -group radio_clk_siso -group radio_clk_mimo
 set_false_path -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks {radio_clk_siso radio_clk_mimo}]
 set_false_path -from [get_clocks {radio_clk_siso radio_clk_mimo}] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
+# Hold guard band on radio_clk: the router fixes hold only up to 0 slack, so
+# the worst radio_clk paths (FF -> SRL in the Ettus framers) ended at +30 ps.
+# With 100 ps of hold uncertainty every radio_clk hold path keeps at least
+# 100 ps over the fast-corner requirement. Setup has > 2 ns to spare.
+set_clock_uncertainty -hold 0.100 [get_clocks {radio_clk_siso radio_clk_mimo}]
 
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]

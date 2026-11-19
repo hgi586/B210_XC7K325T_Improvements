@@ -3,9 +3,10 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
-// ADC overload monitor for both RX channels, on raw AD9361 samples (before
-// the radio's DC offset / IQ correction). radio_clk domain, one sample per
-// clock per channel (the B200 radios take rx0/rx1 every radio_clk cycle).
+// ADC overload monitor for both RX channels, on raw AD9361 samples (as the
+// DDC gets them; DC/IQ correction is in the AD9361). radio_clk domain, one
+// sample per clock per channel (the B200 radios take rx0/rx1 every radio_clk
+// cycle).
 // rx0/rx1 = {I[11:0], 4'b0, Q[11:0], 4'b0}, two's complement.
 // ch0/ch1 here are the data slots rx0/rx1 = radio 0/1 = UHD channels 0/1
 // (default subdev spec). With one channel streaming the AD9361 sends only
