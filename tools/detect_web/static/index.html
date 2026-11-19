@@ -15,7 +15,7 @@
 
 <main>
 <aside class="panel">
-  <form id="cfg" autocomplete="off">
+  <form id="cfg" autocomplete="off" novalidate>
     <label>Signal recherché
       <select name="preset" id="preset"></select>
     </label>
@@ -32,7 +32,7 @@
 
     <div class="row">
       <label>Gain RX (dB)
-        <input name="gain" type="number" min="0" max="76" step="1" value="40">
+        <input name="gain" type="number" min="0" max="76" step="any" value="40">
       </label>
       <label>Trames repliées
         <select name="frames" id="frames">
@@ -45,7 +45,7 @@
 
     <div class="row">
       <label>Correction d'horloge (ppm)
-        <input name="ppm" type="number" step="0.05" value="-3.75">
+        <input name="ppm" type="number" step="any" value="-3.75">
       </label>
       <label>Fausses alarmes
         <select name="pfa">
@@ -74,7 +74,7 @@
       <button type="button" id="stop" class="danger">Arrêter</button>
     </div>
     <div class="buttons">
-      <input id="dwell-freq" type="number" step="0.5" placeholder="MHz">
+      <input id="dwell-freq" type="number" step="any" placeholder="MHz">
       <button type="button" id="dwell">Surveiller une fréquence</button>
     </div>
     <div id="msg" class="msg"></div>

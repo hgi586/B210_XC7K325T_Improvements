@@ -34,11 +34,17 @@ async function api(path, body) {
   return j;
 }
 
+function num(v, name) {
+  const x = Number(String(v).trim().replace(",", "."));
+  if (String(v).trim() === "" || !isFinite(x)) throw new Error(`${name} : nombre attendu`);
+  return x;
+}
+
 function formConfig() {
   const f = new FormData(form);
-  return { preset: f.get("preset"), port: f.get("port"), gain: Number(f.get("gain")),
-           frames: Number(f.get("frames")), ppm: Number(f.get("ppm")), pfa: Number(f.get("pfa")),
-           freqs: f.get("freqs") };
+  return { preset: f.get("preset"), port: f.get("port"), gain: num(f.get("gain"), "gain"),
+           frames: num(f.get("frames"), "trames"), ppm: num(f.get("ppm"), "correction d'horloge"),
+           pfa: Number(f.get("pfa")), freqs: f.get("freqs") };
 }
 
 function fillForm(cfg) {
@@ -102,7 +108,12 @@ async function apply() { await api("/api/config", formConfig()); }
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  try { await apply(); msg("Réglages appliqués (au prochain palier).", "ok"); } catch (err) { msg(err.message, "err"); }
+  try {
+    await apply();
+    msg(state && state.mode !== "idle" ? "Réglages appliqués : le palier en cours reprend avec eux."
+                                       : "Réglages appliqués (pris en compte au démarrage).", "ok");
+    poll();
+  } catch (err) { msg("Refusé : " + err.message, "err"); }
 });
 $("start").addEventListener("click", async () => {
   try { await apply(); await api("/api/start", { mode: "sweep" }); msg("Balayage démarré.", "ok"); poll(); }
@@ -112,7 +123,7 @@ $("stop").addEventListener("click", async () => {
   try { msg("Arrêt…"); await api("/api/stop", {}); msg("Arrêté.", "ok"); poll(); } catch (err) { msg(err.message, "err"); }
 });
 $("clear").addEventListener("click", async () => { await api("/api/clear", {}); poll(); });
-$("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value) * 1e6));
+$("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value.replace(",", ".")) * 1e6));
 
 async function dwell(hz) {
   if (!(hz > 0)) { msg("Indiquer une fréquence en MHz.", "err"); return; }

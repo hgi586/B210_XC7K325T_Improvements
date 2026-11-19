@@ -36,7 +36,9 @@ Requirements: UHD 4.x with its Python bindings, NumPy. Nothing else.
 
 ## The page
 
-Settings (applied from the next dwell):
+Settings (**Appliquer**: the dwell in progress is dropped and the list starts
+again with the new settings; changing the signal or the input also clears the
+results; only the frequencies of the present list are shown):
 
 * **Signal recherché**: the numerology preset (table below), DJI O4 10 MHz by
   default. Changing it may change the master clock rate; the driver

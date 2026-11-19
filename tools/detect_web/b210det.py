@@ -396,6 +396,9 @@ class Scanner:
         self.radio = radio
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
+        self.changed = threading.Event()    # new settings: abort the dwell in progress
+        # what a dwell polls to stop early: stop pressed or settings changed
+        self.abort = type("Abort", (), {"is_set": lambda _: self.stop_event.is_set() or self.changed.is_set()})()
         self.thread = None
         self.cfg = dict(preset="o4_10", port="RX2", gain=40.0, frames=400, ppm=-3.75, pfa=1e-6,
                         freqs="2402.5-2482.5:5, 5727.5-5847.5:5")
@@ -435,7 +438,13 @@ class Scanner:
             raise ValueError("pfa 1e-12..0.1")
         parse_freqs(cfg["freqs"])
         with self.lock:
+            if cfg == self.cfg:
+                return
+            if (cfg["preset"], cfg["port"]) != (self.cfg["preset"], self.cfg["port"]):
+                self.results.clear()        # other signal or input: old rows no longer comparable
+                self.last = None
             self.cfg = cfg
+            self.changed.set()
 
     def start(self, mode, freq=None):
         self.stop()
@@ -467,6 +476,7 @@ class Scanner:
                 with self.lock:
                     cfg = dict(self.cfg)
                     mode, dwell_freq = self.mode, self.dwell_freq
+                    self.changed.clear()
                 freqs = [dwell_freq] if mode == "dwell" else parse_freqs(cfg["freqs"])
                 preset = PRESETS[cfg["preset"]]
                 self.radio.setup(preset, cfg["port"], cfg["gain"])
@@ -475,18 +485,17 @@ class Scanner:
                         break
                     with self.lock:
                         self.current = dict(freq=f, index=i, count=len(freqs), since=time.time())
-                    out = self.radio.dwell(f, cfg["frames"], cfg["ppm"], cfg["pfa"], stop_event=self.stop_event)
+                    out = self.radio.dwell(f, cfg["frames"], cfg["ppm"], cfg["pfa"], stop_event=self.abort)
                     if out is None:
-                        break
+                        break                       # stopped, or new settings: restart with them
                     res, prof = out
                     res["preset"] = cfg["preset"]
                     self._store(res, prof)
-                    with self.lock:
-                        changed = self.cfg != cfg
-                    if changed:
-                        break                       # new settings: restart the list with them
+                    if self.changed.is_set():
+                        break
                 with self.lock:
-                    self.sweeps += 1
+                    if not self.changed.is_set() and not self.stop_event.is_set():
+                        self.sweeps += 1
         except Exception as e:                      # shown in the page
             with self.lock:
                 self.error = f"{type(e).__name__}: {e}"
@@ -519,8 +528,13 @@ class Scanner:
 
     def state(self):
         with self.lock:
+            # rows for the frequencies of the present list (and the watched one)
+            want = set(parse_freqs(self.cfg["freqs"]))
+            if self.dwell_freq is not None and self.mode == "dwell":
+                want.add(self.dwell_freq)
+            rows = [r for f, r in self.results.items() if f in want]
             return dict(cfg=self.cfg, mode=self.mode, dwell_freq=self.dwell_freq, current=self.current,
                         error=self.error, sweeps=self.sweeps, dwells=self.dwells,
-                        results=sorted(self.results.values(), key=lambda r: r["freq"]),
+                        results=sorted(rows, key=lambda r: r["freq"]),
                         events=self.events[:100], last=self.last, serial=self.radio.serial,
                         fpga=os.path.basename(self.radio.fpga), now=time.time())
