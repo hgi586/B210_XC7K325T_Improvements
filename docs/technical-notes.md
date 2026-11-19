@@ -251,6 +251,25 @@ at carrier + k × (LO spacing); they move with the RX tuning, don't change
 with RX gain and vanish with the LOs a few MHz apart (AD9361 synthesizer
 interaction).
 
+## Two-channel sample order (`b200_io.v`)
+
+In 2R2T mode the AD9361 sends R1 (RX_FRAME high) then R2, and takes T1
+(TX_FRAME high) then T2. On the B210, FE1 is the B side (radio 1) and FE2
+the A side (radio 0); UHD controls them that way (`b200_impl.cpp`, `_fe1 =
+1`) and the stock Ettus `b200_io.v` routes R1/T1 to radio 1. This image's
+`b200_io.v` routed R1/T1 to radio 0, so with two channels each UHD channel's
+samples came from and went to the other channel's ports, while gain, antenna
+and frequency stayed on its own. One channel is not affected (the AD9361
+sends only that channel). Found on an RF loopback TRX2 → 10 dB → RX2 at
+915 MHz: with two channels, the tone on UHD TX channel 1 did not arrive;
+the one on TX channel 0 (gain 0 dB) arrived on RX channel 0 at −8 dBFS with
+channel 1's TX and RX gains. Fixed by routing R1/T1 to radio 1;
+`fpga/sim/b200_io_tb.v` checks the order. After the fix the TX channel 1
+tone arrives on RX channel 1 at −8 dBFS and nothing on channel 0, with no
+sample outliers in 60–120 M samples at 2 × 15.36 and 2 × 30.72 MSa/s. The earlier note that "UHD channel
+0 is in slot 1 with two channels" (ADC monitor) was this swap seen from the
+antenna.
+
 ## ADC overload monitor (`adc_monitor.v`)
 
 Peak |I|/|Q|, over-threshold count and sticky flag per AD9361 data slot,

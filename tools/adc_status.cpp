@@ -100,12 +100,10 @@ int main(int argc, char** argv)
     auto dbfs = [](unsigned p) { return p ? 20.0 * std::log10(p / 2048.0) : -999.0; };
     uint32_t prev[2] = {0, 0};
     uint64_t prev_s = 0;
-    // The monitor sees the AD9361's two data slots. Measured on this board:
-    // one channel streaming -> it is in slot 0; two channels -> UHD channel 0
-    // is in slot 1 and channel 1 in slot 0.
-    int slot_of[2] = {0, 1};
-    if (ch.size() == 1) slot_of[ch[0]] = 0;
-    else { slot_of[0] = 1; slot_of[1] = 0; }
+    // Slot n is radio n, i.e. UHD channel n. With one channel streaming both
+    // slots carry it. (Images before the b200_io MIMO word-order fix put UHD
+    // channel 0's antenna in slot 1 with two channels.)
+    const int slot_of[2] = {0, 1};
     std::printf("\n%3s | %-38s | %-38s\n", "s", "UHD ch0 peak / over (new, rate) / sticky",
         "UHD ch1 peak / over (new, rate) / sticky");
     for (int n = 0; n < seconds; n++) {

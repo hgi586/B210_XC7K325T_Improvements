@@ -2,9 +2,9 @@
 LIB := ../lib
 TOP := ../top/b200
 
-.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor clean
+.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor b200_io clean
 
-all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor
+all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor b200_io
 
 gnss_pps_telemetry:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/gnss_pps_telemetry.v \
@@ -73,6 +73,19 @@ detect_monitor:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/detect_monitor.v $(DETECT)/ofdmdet_core.v $(DETECT)/pwrdet_core.v
 	python3 detect_monitor.py build/$@.vvp build | tee build/$@.log
 	@grep -q '^PASS$$' build/$@.log
+
+# AD9361 word order (R1/T1 = radio 1) and the RX hand-off to radio_clk, one and
+# two channels, with 0 to 2 ns of radio_clk buffer delay
+b200_io:
+	@rm -f build/$@.log
+	@for m in 0 1; do for d in 0 1.4 2; do \
+		iverilog -g2012 -DMIMO=$$m -DMUX_DLY=$$d -DBUFR_DLY=0.3 -o build/$@.vvp $@_tb.v b200_io_prims.v \
+			$(TOP)/b200_io.v $(LIB)/control/synchronizer.v $(LIB)/control/synchronizer_impl.v || exit 1; \
+		echo "mimo=$$m radio_clk delay $$d ns:" | tee -a build/$@.log; \
+		vvp -n build/$@.vvp | tee -a build/$@.log | grep -q '^PASS' || { echo FAIL >> build/$@.log; }; \
+	done; done
+	@cat build/$@.log | grep -v finish
+	@! grep -q '^FAIL' build/$@.log
 
 clean:
 	rm -rf build/*.vvp build/*.log

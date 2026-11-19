@@ -7,9 +7,9 @@
 // the radio's DC offset / IQ correction). radio_clk domain, one sample per
 // clock per channel (the B200 radios take rx0/rx1 every radio_clk cycle).
 // rx0/rx1 = {I[11:0], 4'b0, Q[11:0], 4'b0}, two's complement.
-// ch0/ch1 here are the AD9361's data slots (rx0/rx1), not UHD channels.
-// Measured: one channel streaming -> it is in slot 0; two channels -> UHD
-// channel 0 is in slot 1, UHD channel 1 in slot 0 (tools/adc_status maps it).
+// ch0/ch1 here are the data slots rx0/rx1 = radio 0/1 = UHD channels 0/1
+// (default subdev spec). With one channel streaming the AD9361 sends only
+// that channel and b200_io puts it in both slots.
 //
 // On radio 0's user settings bus (stock UHD "enable_user_regs"), register
 // range 64-95 (front end, docs/plan/README.md):

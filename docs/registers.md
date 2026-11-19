@@ -50,9 +50,10 @@ driving a pin the GPS module also drives is contention. `gnss_status
 
 ## ADC overload monitor, `fpga/top/b200/adc_monitor.v` (v1.0)
 
-Raw AD9361 samples (before DC/IQ correction), both data slots. With one
-channel streaming that channel is in slot 0; with two, UHD channel 0 is in slot
-1 and channel 1 in slot 0 (`tools/adc_status` handles this).
+Raw AD9361 samples (before DC/IQ correction), both data slots. Slot n is
+radio n, i.e. UHD channel n; with one channel streaming both slots carry it.
+(Before the `b200_io` two-channel word-order fix, UHD channel 0's antenna
+showed up in slot 1 with two channels; see technical-notes.md.)
 
 | N | Write | Readback |
 |---|---|---|
@@ -69,7 +70,7 @@ channel streaming that channel is in slot 0; with two, UHD channel 0 is in slot
 `ofdmdet_core` (cyclic-prefix delay-and-correlate with a frame profile in
 block RAM) and `pwrdet_core` (average power, peak, clipping, threshold), the
 same cores as the RFNoC blocks of `rfnoc-ofdmdet` and `rfnoc-pwrdet`
-(`fpga/lib/detect/`). They take one data slot of the raw samples, as sc16
+(`fpga/lib/detect/`). They take one data slot of the raw samples (slot n = UHD channel n), as sc16
 (16 × the 12-bit value). `radio_rst` resets the configuration too:
 reconfigure after a master clock rate change.
 
