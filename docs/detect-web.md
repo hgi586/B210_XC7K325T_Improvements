@@ -156,5 +156,23 @@ The SNR estimates follow the TX gain dB for dB down to −17 dB. The sweep
 2427.5–2452.5 MHz in 5 MHz steps finds the 2440 MHz burst in the four windows
 that contain part of it, and nothing in the two that do not.
 
-Not tested yet: RX1 and the TRX ports with a signal (they show the same noise
-level as RX2), a real drone, the 20 and 40 MHz presets and LTE with signals.
+**RX1** (cable moved: TRX2 → 10 dB → RX1, UHD RX channel 0, TX channel 1):
+
+| TX gain (dB) | 60 | 40 | 30 | 24 | 20 | 16 | 12 | 8 | 4 | 0 | zeros |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SNR (dB) | +18.5 | −1.7 | −12.6 | −16.3 | −17.1 | −18.5 | −16.3 | −16.3 | −18.2 | −16.1 | no detection |
+
+Down to 30 dB of TX gain RX1 gives the same figures as RX2. Below, the bursts
+stay at about −17 dB whatever the TX gain, even at 0 dB, where the cable
+brings nothing: TX channel 1's signal reaches RX channel 0 inside the board.
+A sweep shows that the coupling is in baseband, not at RF: with TX fixed at
+2440 MHz, the bursts are also found with RX tuned to 2427.5 and 2452.5 MHz,
+where the RF signal lies outside the sampled band. Most likely the AD9361's
+TX2 → RX1 isolation (not confirmed). It needs the other channel to transmit, so
+reception-only use is not affected; it limits loop tests across channels to
+about −16 dB SNR. On the same channel (cable on RX1, RX2 listening, TX on
+TRX2) no coupling shows up from 60 dB of TX gain down; one weak hit (1.2 ×
+threshold) appeared at 0 dB.
+
+Not tested yet: the TRX ports with a signal (they show the same noise level),
+a real drone, the 20 and 40 MHz presets and LTE with signals.
