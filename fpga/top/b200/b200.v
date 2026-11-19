@@ -137,7 +137,7 @@ module b200 (
     ///////////////////////////////////////////////////////////////////////
     // generate clocks from always on codec main clk
     ///////////////////////////////////////////////////////////////////////
-    wire bus_clk, gpif_clk, radio_clk, ifclk_src;
+    wire bus_clk, gpif_clk, radio_clk, ifclk_src, idelay_ref_clk;
     wire locked;
     b200_clk_gen gen_clks
     (
@@ -146,9 +146,13 @@ module b200 (
         .CLK_OUT1_40_int(), 
         .CLK_OUT2_100_gpif(gpif_clk), 
         .CLK_OUT3_100_bus(ifclk_src),   // gpif_clk, phase-shifted for IFCLK (build.tcl IFCLK_PHASE)
+        .CLK_OUT4_200_ref(idelay_ref_clk), // IDELAYCTRL reference (added by build.tcl)
         .reset(reset_global), 
         .locked(locked)
     );
+
+   // Calibrates the GPIF data IDELAYs (gpif2_slave_fifo32 GPIF_IDELAY).
+   IDELAYCTRL gpif_idelayctrl (.REFCLK(idelay_ref_clk), .RST(~locked), .RDY());
 
    // Bus Clock and GPIF Clock both same 100MHz clock.
    assign bus_clk = gpif_clk;
@@ -381,7 +385,13 @@ module b200 (
     // GPIF2
     ///////////////////////////////////////////////////////////////////////
 
-   gpif2_slave_fifo32 #(.DATA_RX_FIFO_SIZE(13), .DATA_TX_FIFO_SIZE(13)) slave_fifo32
+   // GPIF_IDELAY: moves the FX3 data inputs from the edge of their window
+   // (hold +0.1 ns, setup +1.1 ns without it) towards the middle (b210.xdc,
+   // "FX3 GPIF"). build.tcl overrides it from GPIF_IDELAY=<taps> for experiments.
+`ifndef GPIF_IDELAY_TAPS
+ `define GPIF_IDELAY_TAPS 0
+`endif
+   gpif2_slave_fifo32 #(.DATA_RX_FIFO_SIZE(13), .DATA_TX_FIFO_SIZE(13), .GPIF_IDELAY(`GPIF_IDELAY_TAPS)) slave_fifo32
     (
         .gpif_clk(gpif_clk), .gpif_rst(gpif_rst), .gpif_enb(1'b1),
         .gpif_ctl({GPIF_CTL8, GPIF_CTL6, GPIF_CTL5, GPIF_CTL4}), .fifoadr({GPIF_CTL11,GPIF_CTL12}),

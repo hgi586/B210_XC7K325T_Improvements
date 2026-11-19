@@ -17,7 +17,8 @@ Output: `fpga/build/b210_k7.bin`, plus utilization and timing reports in
 including the USB (FX3) interface, which is constrained to the FX3 datasheet
 (`docs/technical-notes.md`). The interface clock phase is set in `build.tcl`
 (261°); `IFCLK_PHASE=<degrees> make` overrides it for experiments, together
-with the multicycle note in `b210.xdc`.
+with the multicycle note in `b210.xdc`. `GPIF_IDELAY=<taps> make` (0–31, 78 ps
+each) overrides the delay on the FX3 data inputs (default 0, set in `b200.v`).
 Vivado must be on `PATH` (`source <vivado>/settings64.sh`) or pass
 `VIVADO=/path/to/vivado`.
 

@@ -175,9 +175,15 @@ set_property -dict {PACKAGE_PIN J10 IOSTANDARD LVCMOS33} [get_ports tx_enable2]
 # FX3 GPIF II synchronous slave FIFO (CYUSB301X datasheet 001-52136, Table 15).
 # IFCLK is the FX3's PCLK, forwarded by ODDR_U from the clock generator's third
 # output, which build.tcl sets to 261 deg (IFCLK_PHASE): PCLK leads gpif_clk by
-# 2.75 ns, centring the worst-case input window (flags: tCFLG; data: hold). All interface registers are in IOBs (gpif2_slave_fifo32.v), so these
-# paths are the same in every build. Without the phase shift and IOBs the FX3's
-# data reached the input registers mid-transition and builds failed at random.
+# 2.75 ns, centring the flags' worst-case input window (tCFLG). The data inputs
+# then sit at the hold edge of theirs (+0.1 ns hold, +1.1 ns setup); a fixed
+# IDELAYE2 per data bit (b200.v GPIF_IDELAY) moves them towards the middle.
+# The input registers and the data output registers are in the IOBs
+# (gpif2_slave_fifo32.v), so those paths are the same in every build. The
+# output enables and the control outputs (SLWR, SLOE, SLRD, PKTEND, A[1:0]) are
+# slice registers next to the pins: about 1 ns of routing, with > 3 ns setup
+# and > 0.8 ns hold slack. Without the phase shift and IOBs the FX3's data
+# reached the input registers mid-transition and builds failed at random.
 create_generated_clock -name fx3_pclk -source [get_pins ODDR_U/C] -multiply_by 1 [get_ports IFCLK]
 # FPGA -> FX3: setup 2 ns (tWRS, tRDS, tAS, tPES, tDS), hold 0.5 ns, +-0.2 ns board skew.
 set fx3_out [get_ports {GPIF_D[*] GPIF_CTL1 GPIF_CTL2 GPIF_CTL3 GPIF_CTL7 GPIF_CTL11 GPIF_CTL12}]
@@ -222,8 +228,8 @@ set_false_path -from [get_clocks {radio_clk_siso radio_clk_mimo}] -to [get_clock
 # 100 ps over the fast-corner requirement. Setup has > 2 ns to spare.
 set_clock_uncertainty -hold 0.100 [get_clocks {radio_clk_siso radio_clk_mimo}]
 # Same guard inside the 100 MHz bus clock. Only bus -> bus: the FX3 input
-# capture (fx3_pclk -> bus clock, IOB registers, fixed delays) has +96 ps of
-# hold over the FX3 datasheet minimum and the router cannot add to it.
+# capture (fx3_pclk -> bus clock, IOB registers, fixed delays) is set by the
+# IFCLK phase and the data IDELAYs, not by the router.
 set_clock_uncertainty -hold 0.100 -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]

@@ -51,6 +51,10 @@ set_property generate_synth_checkpoint false [get_files b200_clk_gen.xci]
 set ifclk_phase [expr {[info exists ::env(IFCLK_PHASE)] ? $::env(IFCLK_PHASE) : 261}]
 set_property CONFIG.CLKOUT3_REQUESTED_PHASE $ifclk_phase [get_ips b200_clk_gen]
 puts "IFCLK phase: $ifclk_phase deg"
+# Fourth output: 200 MHz reference for the IDELAYCTRL of the GPIF data IDELAYs
+# (b200.v). The VCO stays at 1000 MHz (divide 5).
+set_property -dict [list CONFIG.CLKOUT4_USED true CONFIG.CLK_OUT4_PORT CLK_OUT4_200_ref \
+    CONFIG.CLKOUT4_REQUESTED_OUT_FREQ 200.000] [get_ips b200_clk_gen]
 generate_target all [get_ips]
 
 # Pre-built halfband decimator netlists (vendor coregen)
@@ -59,7 +63,12 @@ read_edif fpga/top/b200/coregen_dsp/hbdec2.edif
 
 read_xdc fpga/top/b200/b210.xdc
 
-synth_design -top $TOP -part $PART -include_dirs [list [file join $repo fpga lib dsp]]
+set defines {}
+if {[info exists ::env(GPIF_IDELAY)]} {
+    lappend defines -verilog_define GPIF_IDELAY_TAPS=$::env(GPIF_IDELAY)
+    puts "GPIF data IDELAY: $::env(GPIF_IDELAY) taps"
+}
+synth_design -top $TOP -part $PART -include_dirs [list [file join $repo fpga lib dsp]] {*}$defines
 write_checkpoint -force [file join $build post_synth.dcp]
 report_utilization -file [file join $build utilization_synth.rpt]
 

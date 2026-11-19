@@ -22,7 +22,11 @@ module gpif2_slave_fifo32
     parameter ADDR_DATA_TX = 2'b00,
     parameter ADDR_DATA_RX = 2'b01,
     parameter ADDR_CTRL_TX = 2'b10,
-    parameter ADDR_CTRL_RX = 2'b11
+    parameter ADDR_CTRL_RX = 2'b11,
+
+    // Fixed IDELAYE2 on the data inputs, in taps of 78 ps (0..31); -1 = no
+    // IDELAY. With an IDELAY the design needs an IDELAYCTRL at 200 MHz.
+    parameter GPIF_IDELAY = -1
 )
    (
     // GPIF signals
@@ -74,22 +78,40 @@ module gpif2_slave_fifo32
     //
     // GPIF input and output data lines, tristate
     //
-    // All GPIF registers sit in the IOBs so the interface timing is fixed and
-    // the same in every build (constrained in b210.xdc, "FX3 GPIF").
+    // The data registers sit in the IOBs (ILOGIC / OLOGIC) so the interface
+    // timing is fixed and the same in every build (constrained in b210.xdc,
+    // "FX3 GPIF").
     (* IOB = "TRUE" *) reg [31:0] gpif_data_in, gpif_data_out;
-    // Output enable, one register per pin so each can sit in its IOB (1 = FX3
-    // drives the bus). It mirrors ~sloe: each sloe assignment below sets it too.
+    // Output enable, one register per pin (1 = FX3 drives the bus). It mirrors
+    // ~sloe: each sloe assignment below sets it too. It holds its value between
+    // assignments, so it feeds its own logic and stays in a slice next to the
+    // pins: about 1 ns of routing, with more than 0.8 ns of slack either way.
     (* IOB = "TRUE", DONT_TOUCH = "TRUE" *) reg [31:0] gpif_t = 32'hFFFFFFFF; // = ~sloe at power-up
+    wire [31:0] gpif_d_in;
 
     always @(posedge gpif_clk)
       if (~slrd2)
 	// Update data register only when something useful is read.
 	// Hold values until we know if they are end of packets for single beat reads.
-    gpif_data_in <= gpif_d;
+    gpif_data_in <= gpif_d_in;
 
     genvar gi;
-    generate for (gi = 0; gi < 32; gi = gi + 1) begin : gpif_d_tri
-      assign gpif_d[gi] = gpif_t[gi] ? 1'bz : gpif_data_out[gi];
+    generate for (gi = 0; gi < 32; gi = gi + 1) begin : gpif_d_io
+      wire d_pad;
+      IOBUF iobuf (.IO(gpif_d[gi]), .I(gpif_data_out[gi]), .T(gpif_t[gi]), .O(d_pad));
+      if (GPIF_IDELAY >= 0) begin : dly
+        IDELAYE2 #(
+          .IDELAY_TYPE("FIXED"), .DELAY_SRC("IDATAIN"), .IDELAY_VALUE(GPIF_IDELAY),
+          .REFCLK_FREQUENCY(200.0), .HIGH_PERFORMANCE_MODE("TRUE"),
+          .SIGNAL_PATTERN("DATA"), .CINVCTRL_SEL("FALSE"), .PIPE_SEL("FALSE")
+        ) idelay (
+          .IDATAIN(d_pad), .DATAOUT(gpif_d_in[gi]), .DATAIN(1'b0),
+          .C(1'b0), .CE(1'b0), .INC(1'b0), .LD(1'b0), .LDPIPEEN(1'b0),
+          .REGRST(1'b0), .CINVCTRL(1'b0), .CNTVALUEIN(5'd0), .CNTVALUEOUT()
+        );
+      end else begin : nodly
+        assign gpif_d_in[gi] = d_pad;
+      end
     end endgenerate
 
    // ////////////////////////////////////////////////////////////////////

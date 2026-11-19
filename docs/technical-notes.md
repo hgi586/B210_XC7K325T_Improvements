@@ -133,17 +133,27 @@ board (control acknowledgement timeouts or "packet parse error" while
 initializing the AD9361).
 
 Fix:
-- all interface registers (32 data in, 32 data out, the FX3 flags) are in the
-  I/O cells, plus a per-pin copy of the output enable, so the paths are fixed;
+- the input registers (32 data, the two FX3 flags) and the 32 data output
+  registers are in the I/O cells, so those paths are fixed. The output
+  enables (one register per pin) and the control outputs (SLWR, SLOE, SLRD,
+  PKTEND, A[1:0]) stay in slices next to the pins: they feed back into the
+  state machine, so they cannot be packed, and have several ns of setup and
+  0.8 ns of hold to spare;
 - IFCLK comes from a spare output of the clock generator, 261° (2.75 ns ahead
-  of the FPGA's interface clock), which centres the input window;
+  of the FPGA's interface clock), which centres the flags' input window (the
+  tightest: 8 ns clock to flag);
+- the data inputs then sat at the hold edge of their window (hold +0.10 ns,
+  setup +1.11 ns). Each goes through a fixed IDELAYE2 (`GPIF_IDELAY`, 0 taps:
+  the delay line's own insertion delay is enough), calibrated by an
+  IDELAYCTRL on a 200 MHz output of the clock generator;
 - `b210.xdc` describes the interface from the datasheet (generated clock on
   IFCLK, input/output delays, the two-cycle capture the state machine was
   written for), so Vivado checks it on every build, and `build.tcl` refuses to
   write a bitstream that misses it.
 
-Worst-case slack now: FX3 → FPGA setup +0.11 ns, hold +0.10 ns; FPGA → FX3
-setup +1.9 to +2.5 ns, hold +0.8 ns, identical in every build for the inputs.
+Worst-case slack now: FX3 → FPGA flags setup +0.11 ns, hold +0.12 ns, data
+setup +0.44 ns, hold +0.36 ns (identical in every build); FPGA → FX3 setup
++1.9 to +3.1 ns, hold +0.8 ns.
 On hardware: 20/20 opens; TX and full duplex up to 61.44 MS/s with no sequence
 errors; RX streaming unchanged. The cycle-level protocol is the Ettus one,
 unchanged.

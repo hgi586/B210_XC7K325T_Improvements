@@ -96,7 +96,8 @@ $(shell mkdir -p build)
 # new_rx_framer.v, new_tx_control.v, gpif2_slave_fifo32.v (unmodified Ettus) use signals before
 # declaring them; Vivado accepts that, Icarus doesn't, so those are filtered.
 PRIMS := DSP48E1 MULT_MACRO SRLC32E hbdec1 hbdec2 BUFR BUFGMUX IDDR ODDR \
-         IBUFGDS IBUFDS BUFG IOBUF b200_clk_gen OBUF IBUF xpm_fifo_async xpm_cdc_sync_rst
+         IBUFGDS IBUFDS BUFG IOBUF b200_clk_gen OBUF IBUF xpm_fifo_async xpm_cdc_sync_rst \
+         IDELAYE2 IDELAYCTRL
 .PHONY: elab
 elab:
 	sed -n '/^set VERILOG_SOURCES/,/^}/p' ../scripts/sources.tcl | grep -E '^\s+fpga/' \
