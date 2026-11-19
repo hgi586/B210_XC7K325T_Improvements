@@ -221,5 +221,9 @@ set_false_path -from [get_clocks {radio_clk_siso radio_clk_mimo}] -to [get_clock
 # With 100 ps of hold uncertainty every radio_clk hold path keeps at least
 # 100 ps over the fast-corner requirement. Setup has > 2 ns to spare.
 set_clock_uncertainty -hold 0.100 [get_clocks {radio_clk_siso radio_clk_mimo}]
+# Same guard inside the 100 MHz bus clock. Only bus -> bus: the FX3 input
+# capture (fx3_pclk -> bus clock, IOB registers, fixed delays) has +96 ps of
+# hold over the FX3 datasheet minimum and the router cannot add to it.
+set_clock_uncertainty -hold 0.100 -from [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]] -to [get_clocks -of_objects [get_pins gen_clks/inst/mmcm_adv_inst/CLKOUT1]]
 
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
