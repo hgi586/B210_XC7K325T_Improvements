@@ -1,0 +1,160 @@
+# Signal detector: web interface (`tools/detect_web/`)
+
+A receive-only host program for the detector image (`detect_monitor.v`,
+registers 96–117 in `registers.md`). It tunes the radio over a list of
+frequencies, runs the FPGA's cyclic-prefix detector (`ofdmdet_core`) for a
+number of frames at each one, reads the frame profile back over USB and shows
+what it found in a web page.
+
+| File | Contents |
+|---|---|
+| `b210det.py` | Driver: `Radio` (UHD, registers, one dwell), `analyse()` (host chain), `Scanner` (sweep thread), numerology presets |
+| `server.py` | HTTP server (Python standard library only) and JSON API |
+| `static/` | The page (`index.html`, `app.js`, `style.css`), in French |
+| `loop_selftest.py` | End-to-end test on an RF loop: transmits synthetic DJI O4 bursts and detects them |
+
+## Running it
+
+```bash
+export UHD_IMAGES_DIR=$HOME/uhd_images        # the clone's FX3 firmware
+python3 tools/detect_web/server.py --fpga /path/to/b210_k7_detect.bin
+```
+
+then open <http://127.0.0.1:8080/>. The image is loaded into the FPGA's RAM
+(`fpga=` device argument), never flashed. Options:
+
+* `--host 0.0.0.0` serves the page to the network. There is no
+  authentication: anyone who reaches the port can retune the radio.
+* `--port N` (default 8080), `--args serial=...` (extra UHD device arguments).
+* `--log FILE` appends every dwell's result (without the plot) to a JSON-lines
+  file.
+* `--loop-tx MHZ [--loop-tx-gain G]`: test only, **transmits** synthetic O4
+  bursts on TRX2 while detecting; needs the RF loop (TRX2 → attenuator → the RX
+  port). Set the clock correction to 0 ppm: TX and RX share the clock.
+
+Requirements: UHD 4.x with its Python bindings, NumPy. Nothing else.
+
+## The page
+
+Settings (applied from the next dwell):
+
+* **Signal recherché**: the numerology preset (table below), DJI O4 10 MHz by
+  default. Changing it may change the master clock rate; the driver
+  reprograms the detector on every dwell, so this is safe.
+* **Entrée du B210**: RX1, RX2 (default), TRX1 or TRX2 in reception. RX1/TRX1
+  are UHD channel 0, RX2/TRX2 channel 1; the detector takes the slot of the
+  same channel.
+* **Gain RX**, **Trames repliées** (frames folded by the FPGA per dwell,
+  default 400 = 1 s for the 2.5 ms DJI frame), **Correction d'horloge** (ppm,
+  below), **Fausses alarmes** (CFAR false-alarm probability per profile
+  position, default 1e-6).
+* **Fréquences centrales**: MHz, as ranges `start-stop:step` and/or single
+  values. The band buttons fill the DJI bands (2.4, 5.8, 5.2 GHz) on the x.5 MHz
+  raster with the preset's step, chosen so that every channel lies entirely
+  inside one dwell's sampled band.
+
+Buttons: start / stop the sweep (it repeats until stopped), watch one frequency
+(**Surveiller**: repeated dwells on it; also by clicking a bar of the
+overview or a row's button), clear the results.
+
+Display:
+
+* **Vue d'ensemble**: per frequency, the best peak over its threshold (log
+  scale; red = detection). Click a bar to watch that frequency.
+* **Dernier palier**: the folded rho along one frame and the threshold, with
+  the dwell's noise level, ADC peak and timings. Warnings for ADC overload,
+  profile saturation and unreadable entries.
+* **Observations**: the latest dwell at each frequency: detection, rho, peak
+  over threshold, SNR, signal and noise level, ADC peak, carrier offset.
+* **Détections**: every detection, newest first, with its position in the
+  frame and the number of symbol peaks grouped into it. For the DJI presets,
+  two bursts 2007.6 µs apart are labelled video (drone) and controller.
+
+Levels are in dBFS (full scale = an sc16 sample of magnitude 32768), not
+calibrated in dBm. SNR is over the whole sampled band (15.36 MHz for the 10
+MHz preset), so 2.3 dB below the SNR in the 9 MHz the O4 video occupies.
+
+## One dwell
+
+1. Tune (`set_rx_freq`), wait 30 ms (LO lock; the AD9361 DC tracking settles
+   in about 5 ms after a retune of less than 100 MHz, see technical-notes).
+2. Levels over 50 ms: pwrdet average and peak power, ADC monitor peak.
+3. SHIFT: the smallest that keeps an entry below 2^30 if every frame carried
+   the measured peak power over the whole L window (about 10 dB of headroom
+   over a burst's average power). If the run still saturates, it is repeated
+   with SHIFT + 3.
+4. ofdmdet run: N, L, the frame period corrected by the ppm setting
+   (PERIOD_INT + PERIOD_FRAC / 65536 samples), STEP, PROFILE_LEN, the number of
+   frames.
+5. Profile readout: 9600 entries × (1 write + 2 reads) over USB, about 2.6 s.
+   This, not the acquisition, sets the sweep speed: one dwell of 400 frames at
+   2.5 ms takes about 3.7 s, a sweep of both DJI bands (42 frequencies) about
+   2.6 min.
+6. Host chain (`analyse()`): the same steps as rfnoc-ofdmdet
+   `sim/host_chain.py` (fold over K symbols, ordered-statistic CFAR, grouping
+   of spikes whole symbols apart), with two additions:
+   * **Stationary part removed.** Before the fold, the complex median of C
+     over the frame is subtracted from every entry. A tone or DC residue in the
+     band gives the same lag-N correlation at every position; folded over
+     hundreds of frames it does not average out, and since the CFAR assumes a
+     zero-mean statistic it raised the threshold about 12-fold (0.13 instead of
+     0.011 at 400 frames on the loop). This is what the "spurs notched" test of
+     the DC tracking study measured on streamed samples (the ±1 MHz pair and
+     the near-DC hump), done here on the profile. Bursts cover less than half
+     the frame, so the median does not see them.
+   * **Self-masking.** A strong burst leaves partial-fold peaks inside its own
+     K symbols; detections that start within K symbols (+10 µs) of a stronger
+     one are dropped. The DJI controller burst is 492 µs or more from the video,
+     outside the mask.
+
+   SNR: from rho (S / (S + N) for a burst present in every folded frame) on
+   weak bursts, from the energy excess over the median above +3 dB, where rho
+   levels off near 0.95.
+
+## Clock correction (ppm)
+
+The FPGA folds frames at a fixed period. The transmitter's frame, counted in
+this receiver's samples, is (1 + d) × 2.5 ms, d the relative clock error. Over
+400 frames, 1 ppm of error smears a burst by 15 samples (the CP window is 36),
+so d must be known within about ±0.5 ppm. The default −3.75 ppm is what all
+four Mini 5 captures gave with this receiver (its own error is about 3.8 ppm,
+O4 report). Use 0 ppm on the RF loop. With fewer frames the setting matters
+less (40 frames: 1.5 samples per ppm).
+
+## Presets
+
+| Preset | Rate (MSa/s) | N | L | Frame folded | K | Step (MHz) | Tested |
+|---|---|---|---|---|---|---|---|
+| DJI O4 video 10 MHz (default) | 15.36 | 512 | 36 | 2.5 ms | 12 | 5 | Mini 5 captures (host model); RF loop (below) |
+| DJI O4 video 20 MHz | 30.72 | 1024 | 72 | 2.5 ms | 12 | 9 | Mini 5 captures (host model) |
+| DJI O4 video 40 MHz | 61.44 | 2048 | 144 | 2.5 ms | 12 | 18 | never captured: numerology assumed |
+| LTE 5 MHz | 7.68 | 512 | 36 | 0.5 ms slot | 7 | 2 | no |
+| LTE 10 MHz | 15.36 | 1024 | 72 | 0.5 ms slot | 7 | 4 | no |
+| LTE 20 MHz | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | no |
+
+LTE: the first symbol of each slot has a longer CP (by 8 samples at 15.36
+MSa/s), so the 7-symbol fold is off by 2 entries on that symbol. All presets
+run on the radio without errors and without detections on the terminated loop
+(1 s dwells at 2440 MHz).
+
+## Results on the RF loop
+
+`loop_selftest.py`: TRX2 → 10 dB → RX2, 2440 MHz, RX gain 17 dB, bursts at
+−30 dBFS RMS, 400 frames, 0 ppm, image 911c6a8.
+
+| TX gain (dB) | Detections | rho | × threshold | SNR (dB, sampled band) |
+|---|---|---|---|---|
+| 60 | 1 | 0.94 | 89 | +18.2 (energy) |
+| 40 | 1 | 0.40 | 36 | −1.7 |
+| 30 | 1 | 0.067 | 6.6 | −11.4 |
+| 24 | 1 | 0.020 | 2.2 | −16.8 |
+| 20 | 1 | 0.010 | 1.1 | −19.8 |
+| 16, 12 | 0 | | | |
+| zeros | 0 | | threshold 0.009 | |
+
+The SNR estimates follow the TX gain dB for dB down to −17 dB. The sweep
+2427.5–2452.5 MHz in 5 MHz steps finds the 2440 MHz burst in the four windows
+that contain part of it, and nothing in the two that do not.
+
+Not tested yet: RX1 and the TRX ports with a signal (they show the same noise
+level as RX2), a real drone, the 20 and 40 MHz presets and LTE with signals.

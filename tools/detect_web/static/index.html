@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Détecteur OFDM B210</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Détecteur OFDM <span class="sub">B210 K7</span></h1>
+  <div id="status" class="pill idle">arrêté</div>
+  <div id="device" class="muted"></div>
+</header>
+
+<main>
+<aside class="panel">
+  <form id="cfg" autocomplete="off">
+    <label>Signal recherché
+      <select name="preset" id="preset"></select>
+    </label>
+    <div id="preset-info" class="note"></div>
+
+    <label>Entrée du B210
+      <select name="port" id="port">
+        <option value="RX2">RX2 (boucle testée)</option>
+        <option value="RX1">RX1 (pas encore testée)</option>
+        <option value="TRX2">TRX2 (en réception)</option>
+        <option value="TRX1">TRX1 (en réception)</option>
+      </select>
+    </label>
+
+    <div class="row">
+      <label>Gain RX (dB)
+        <input name="gain" type="number" min="0" max="76" step="1" value="40">
+      </label>
+      <label>Trames repliées
+        <select name="frames" id="frames">
+          <option>10</option><option>40</option><option>100</option><option>200</option>
+          <option selected>400</option><option>1000</option><option>2000</option><option>4000</option>
+        </select>
+      </label>
+    </div>
+    <div id="frames-info" class="note"></div>
+
+    <div class="row">
+      <label>Correction d'horloge (ppm)
+        <input name="ppm" type="number" step="0.05" value="-3.75">
+      </label>
+      <label>Fausses alarmes
+        <select name="pfa">
+          <option value="1e-4">1e-4</option><option value="1e-5">1e-5</option>
+          <option value="1e-6" selected>1e-6</option><option value="1e-7">1e-7</option>
+          <option value="1e-8">1e-8</option>
+        </select>
+      </label>
+    </div>
+    <div class="note">−3,75 ppm : écart mesuré entre ce récepteur et le Mini 5. 0 sur la boucle RF (même horloge).</div>
+
+    <label>Fréquences centrales (MHz)
+      <textarea name="freqs" id="freqs" rows="3" spellcheck="false"></textarea>
+    </label>
+    <div class="chips">
+      <button type="button" data-band="2.4">2,4 GHz</button>
+      <button type="button" data-band="5.8">5,8 GHz</button>
+      <button type="button" data-band="5.2">5,2 GHz</button>
+      <button type="button" data-band="all">2,4 + 5,8</button>
+    </div>
+    <div id="freqs-info" class="note">Liste : 2402.5-2482.5:5 (début-fin:pas) ou valeurs séparées par des virgules.</div>
+
+    <div class="buttons">
+      <button type="submit" id="apply">Appliquer</button>
+      <button type="button" id="start" class="primary">Démarrer le balayage</button>
+      <button type="button" id="stop" class="danger">Arrêter</button>
+    </div>
+    <div class="buttons">
+      <input id="dwell-freq" type="number" step="0.5" placeholder="MHz">
+      <button type="button" id="dwell">Surveiller une fréquence</button>
+    </div>
+    <div id="msg" class="msg"></div>
+  </form>
+</aside>
+
+<section class="content">
+  <div class="panel" id="progress-panel">
+    <div id="progress">—</div>
+    <div class="bar"><div id="progress-bar"></div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Vue d'ensemble <span class="muted">(meilleur pic / seuil, par fréquence ; cliquer pour surveiller)</span></h2>
+    <canvas id="overview" height="180"></canvas>
+    <div id="tip" class="tip"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Dernier palier <span id="last-title" class="muted"></span></h2>
+    <canvas id="profile" height="160"></canvas>
+    <div id="last-info" class="note"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Observations <button type="button" id="clear" class="small">Effacer</button></h2>
+    <div class="scroll">
+    <table id="results">
+      <thead><tr>
+        <th>Fréquence (MHz)</th><th>Détection</th><th>rho</th><th>× seuil</th><th>SNR (dB)</th>
+        <th>Signal (dBFS)</th><th>Bruit (dBFS)</th><th>ADC crête</th><th>Écart (kHz)</th><th>Heure</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Détections</h2>
+    <div class="scroll short">
+    <table id="events">
+      <thead><tr>
+        <th>Heure</th><th>Fréquence (MHz)</th><th>Rôle</th><th>rho</th><th>× seuil</th><th>SNR (dB)</th>
+        <th>Signal (dBFS)</th><th>Début (µs)</th><th>Symboles</th><th>Entrée</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+  </div>
+</section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -90,7 +90,10 @@ Options:
 ## 5. Tools
 
 Build: `make -C tools` (needs libuhd headers). All are receive-only except
-`gpif_stress.py --tx` and `tx_test.py`.
+`gpif_stress.py --tx`, `tx_test.py` and the loop tests of `detect_web/`.
+
+The signal detectors of the detector image have their own web interface,
+`tools/detect_web/server.py`: see `detect-web.md`.
 
 ### `tools/gnss_status`
 

@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Page of tools/detect_web/server.py: polls /api/state once a second.
+"use strict";
+
+const LABELS = {
+  o4_10: "DJI O4 vidéo 10 MHz (défaut)", o4_20: "DJI O4 vidéo 20 MHz", o4_40: "DJI O4 vidéo 40 MHz",
+  lte_5: "LTE 5 MHz", lte_10: "LTE 10 MHz", lte_20: "LTE 20 MHz",
+};
+const TESTED = {
+  "Mini 5 captures, RF loop": "testé : captures du Mini 5 et boucle RF",
+  "Mini 5 captures (host model)": "testé sur les captures du Mini 5 (modèle hôte)",
+  "not captured yet": "jamais capturé : numérologie supposée",
+  "not tested": "pas encore testé",
+};
+const READ_S = 2.6;               // profile readout over USB, per dwell
+const ROLES = { "video (drone)": "vidéo (drone)", controller: "télécommande" };
+
+let presets = {}, bands = {}, state = null, formLoaded = false;
+const $ = (id) => document.getElementById(id);
+const form = $("cfg");
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function fmt(v, d = 1) { return v === null || v === undefined ? "—" : Number(v).toFixed(d); }
+function mhz(hz) { return (hz / 1e6).toFixed(1); }
+function clock(t) { return new Date(t * 1000).toLocaleTimeString("fr-FR"); }
+function msg(text, cls = "") { const m = $("msg"); m.textContent = text; m.className = "msg " + cls; }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function formConfig() {
+  const f = new FormData(form);
+  return { preset: f.get("preset"), port: f.get("port"), gain: Number(f.get("gain")),
+           frames: Number(f.get("frames")), ppm: Number(f.get("ppm")), pfa: Number(f.get("pfa")),
+           freqs: f.get("freqs") };
+}
+
+function fillForm(cfg) {
+  for (const [k, v] of Object.entries(cfg)) {
+    const el = form.elements[k];
+    if (!el) continue;
+    if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value == String(v))) {
+      el.add(new Option(String(v), String(v)));
+    }
+    el.value = k === "pfa" ? Number(v).toExponential(0).replace("e-", "e-") : v;
+  }
+  presetInfo();
+}
+
+function presetInfo() {
+  const p = presets[form.elements.preset.value];
+  if (!p) return;
+  $("preset-info").textContent = `${(p.rate / 1e6).toFixed(2)} MSa/s, N ${p.n}, L ${p.l}, ` +
+    `trame ${p.frame_s * 1e3} ms, ${p.symbols} symboles repliés ; ${TESTED[p.tested] || p.tested}`;
+  const fr = Number(form.elements.frames.value);
+  const t = fr * p.frame_s;
+  const n = countFreqs();
+  $("frames-info").textContent = `Acquisition ${t < 1 ? (t * 1e3).toFixed(0) + " ms" : t.toFixed(2) + " s"} ` +
+    `+ lecture ${READ_S} s par fréquence` + (n ? ` ; balayage de ${n} fréquences ≈ ${fmtDur(n * (t + READ_S + 0.1))}` : "");
+}
+
+function fmtDur(s) { return s < 90 ? `${s.toFixed(0)} s` : `${(s / 60).toFixed(1)} min`; }
+
+function countFreqs() {
+  let n = 0;
+  for (const tok of form.elements.freqs.value.split(/[,;\n]/)) {
+    const t = tok.trim();
+    if (!t) continue;
+    const m = t.match(/^([\d.]+)\s*-\s*([\d.]+)(?::([\d.]+))?$/);
+    if (m) { const st = Number(m[3] || 5); n += Math.floor((Number(m[2]) - Number(m[1])) / st + 1e-9) + 1; }
+    else if (!isNaN(Number(t))) n += 1;
+  }
+  return n;
+}
+
+function bandRange(band) {
+  const p = presets[form.elements.preset.value];
+  const [lo, hi] = bands[band];
+  const sp = p.spacing_mhz, occ = p.occupied_mhz;
+  const first = Math.floor(lo + occ / 2) + 0.5;
+  let last = first;
+  while (last + sp <= hi - occ / 2 + sp / 2) last += sp;
+  return `${first}-${last}:${sp}`;
+}
+
+document.querySelectorAll("[data-band]").forEach((b) => b.addEventListener("click", () => {
+  const band = b.dataset.band;
+  form.elements.freqs.value = band === "all" ? `${bandRange("2.4")}, ${bandRange("5.8")}` : bandRange(band);
+  presetInfo();
+}));
+form.elements.preset.addEventListener("change", presetInfo);
+form.elements.frames.addEventListener("change", presetInfo);
+form.elements.freqs.addEventListener("input", presetInfo);
+
+async function apply() { await api("/api/config", formConfig()); }
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await apply(); msg("Réglages appliqués (au prochain palier).", "ok"); } catch (err) { msg(err.message, "err"); }
+});
+$("start").addEventListener("click", async () => {
+  try { await apply(); await api("/api/start", { mode: "sweep" }); msg("Balayage démarré.", "ok"); poll(); }
+  catch (err) { msg(err.message, "err"); }
+});
+$("stop").addEventListener("click", async () => {
+  try { msg("Arrêt…"); await api("/api/stop", {}); msg("Arrêté.", "ok"); poll(); } catch (err) { msg(err.message, "err"); }
+});
+$("clear").addEventListener("click", async () => { await api("/api/clear", {}); poll(); });
+$("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value) * 1e6));
+
+async function dwell(hz) {
+  if (!(hz > 0)) { msg("Indiquer une fréquence en MHz.", "err"); return; }
+  try { await apply(); await api("/api/start", { mode: "dwell", freq: hz }); msg(`Surveillance de ${mhz(hz)} MHz.`, "ok"); poll(); }
+  catch (err) { msg(err.message, "err"); }
+}
+
+// ---- drawing -----------------------------------------------------------------
+
+function setupCanvas(c) {
+  const dpr = window.devicePixelRatio || 1;
+  // the height attribute is the CSS height; c.height below changes it
+  if (!c.dataset.h) c.dataset.h = c.getAttribute("height");
+  const w = c.clientWidth, h = Number(c.dataset.h);
+  c.width = w * dpr; c.height = h * dpr; c.style.height = h + "px";
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = "11px system-ui, sans-serif";
+  return [g, w, h];
+}
+
+let overviewBars = [];
+function drawOverview() {
+  const c = $("overview");
+  const [g, w, h] = setupCanvas(c);
+  const res = state ? state.results : [];
+  overviewBars = [];
+  const L = 40, R = 8, T = 8, B = 26;
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted");
+  if (!res.length) { g.fillText("Aucun palier encore.", L, h / 2); return; }
+  // y: best peak / threshold, log scale 0.3 .. max
+  const best = res.map((r) => (r.detections.length ? r.detections[0].over : (r.rho_median / r.threshold)));
+  const ymax = Math.max(3, ...best.map((v) => v || 0)) * 1.2, ymin = 0.3;
+  const y = (v) => T + (h - T - B) * (1 - Math.log(Math.max(v, ymin) / ymin) / Math.log(ymax / ymin));
+  for (const v of [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500]) {
+    if (v > ymax) break;
+    g.beginPath(); g.moveTo(L, y(v)); g.lineTo(w - R, y(v));
+    g.strokeStyle = v === 1 ? css("--thr") : css("--line"); g.setLineDash(v === 1 ? [4, 3] : []); g.stroke();
+    g.setLineDash([]); g.fillStyle = css("--muted"); g.fillText(String(v), 4, y(v) + 4);
+  }
+  const bw = (w - L - R) / res.length;
+  const cur = state.current ? state.current.freq : null;
+  res.forEach((r, i) => {
+    const x = L + i * bw, v = best[i] || ymin;
+    const hit = r.detections.length > 0;
+    g.fillStyle = hit ? css("--hit") : css("--bar");
+    g.fillRect(x + bw * 0.15, y(v), Math.max(1, bw * 0.7), h - B - y(v));
+    if (cur !== null && Math.abs(cur - r.freq) < 1) {
+      g.strokeStyle = css("--accent"); g.lineWidth = 2; g.strokeRect(x + 1, T, bw - 2, h - T - B); g.lineWidth = 1;
+    }
+    overviewBars.push({ x0: x, x1: x + bw, r, v });
+  });
+  // frequency labels, spaced so they do not overlap
+  g.fillStyle = css("--muted");
+  const every = Math.max(1, Math.ceil(60 / bw));
+  res.forEach((r, i) => { if (i % every === 0) g.fillText(mhz(r.freq), L + i * bw, h - 8); });
+}
+
+$("overview").addEventListener("mousemove", (e) => {
+  const rect = e.target.getBoundingClientRect(), x = e.clientX - rect.left;
+  const b = overviewBars.find((q) => x >= q.x0 && x < q.x1);
+  const tip = $("tip");
+  if (!b) { tip.style.display = "none"; return; }
+  const d = b.r.detections[0];
+  tip.innerHTML = `<b>${mhz(b.r.freq)} MHz</b><br>` + (d ? `rho ${fmt(d.rho, 3)}, ${fmt(d.over, 1)} × seuil, SNR ${fmt(d.snr_db)} dB`
+    : `rien (bruit ${fmt(b.r.noise_dbfs)} dBFS)`) + `<br>${clock(b.r.time)} — cliquer pour surveiller`;
+  tip.style.display = "block"; tip.style.left = e.clientX + 12 + "px"; tip.style.top = e.clientY + 12 + "px";
+});
+$("overview").addEventListener("mouseleave", () => { $("tip").style.display = "none"; });
+$("overview").addEventListener("click", (e) => {
+  const rect = e.target.getBoundingClientRect(), x = e.clientX - rect.left;
+  const b = overviewBars.find((q) => x >= q.x0 && x < q.x1);
+  if (b) dwell(b.r.freq);
+});
+
+function drawProfile() {
+  const c = $("profile");
+  const [g, w, h] = setupCanvas(c);
+  const last = state && state.last;
+  const L = 40, R = 8, T = 8, B = 22;
+  g.fillStyle = css("--muted");
+  if (!last) { g.fillText("Aucun palier encore.", L, h / 2); $("last-title").textContent = ""; $("last-info").textContent = ""; return; }
+  const p = last.plot, thr = last.threshold;
+  const ymax = Math.max(thr * 1.5, ...p) * 1.1;
+  const y = (v) => T + (h - T - B) * (1 - v / ymax);
+  const x = (i) => L + (w - L - R) * i / p.length;
+  g.strokeStyle = css("--line");
+  for (let k = 0; k <= 5; k++) {
+    const t = last.plot_us * k / 5;
+    g.fillText(`${t.toFixed(0)} µs`, x(p.length * k / 5) - (k === 5 ? 40 : 0), h - 6);
+  }
+  g.fillText(ymax.toFixed(2), 4, T + 8); g.fillText("0", 4, h - B);
+  g.beginPath(); g.strokeStyle = css("--plot");
+  p.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v))));
+  g.stroke();
+  g.beginPath(); g.setLineDash([4, 3]); g.strokeStyle = css("--thr");
+  g.moveTo(L, y(thr)); g.lineTo(w - R, y(thr)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = css("--thr"); g.fillText("seuil", w - R - 30, y(thr) - 4);
+  $("last-title").textContent = `${mhz(last.freq)} MHz, ${last.port}, ${clock(last.time)}`;
+  const warn = [];
+  if (last.adc_peak_dbfs > -1) warn.push("ADC saturé : baisser le gain");
+  if (last.saturated) warn.push("profil saturé");
+  if (last.bad_entries) warn.push(`${last.bad_entries} entrées illisibles`);
+  $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long d'une trame ; ` +
+    `${last.frames} trames, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB, bruit ${fmt(last.noise_dbfs)} dBFS, ` +
+    `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; acquisition ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s` +
+    (warn.length ? ` — <span class="warn">${warn.join(", ")}</span>` : "");
+}
+
+// ---- tables ------------------------------------------------------------------
+
+function cell(v) { const td = document.createElement("td"); td.textContent = v; return td; }
+
+let tablesKey = "";
+const rows = new Map();
+function drawTables() {
+  // rebuild only when something changed, so a click on a row's button is
+  // not lost to a rebuild between press and release
+  const cur = state.current ? state.current.freq : null;
+  const key = JSON.stringify([cur, state.results.map((r) => r.time), state.events.length,
+                              state.events.length ? state.events[0].time : 0]);
+  if (key === tablesKey) return;
+  tablesKey = key;
+  // rows are kept per frequency and updated in place (their buttons stay)
+  const tb = $("results").tBodies[0];
+  const keep = new Set();
+  for (const r of state.results) {
+    const id = String(r.freq);
+    keep.add(id);
+    let tr = rows.get(id);
+    if (!tr) {
+      tr = document.createElement("tr");
+      for (let i = 0; i < 10; i++) tr.append(cell(""));
+      const td = document.createElement("td");
+      const b = document.createElement("button");
+      b.className = "small"; b.textContent = "Surveiller"; b.type = "button";
+      b.addEventListener("click", () => dwell(r.freq));
+      td.append(b); tr.append(td);
+      rows.set(id, tr);
+    }
+    const d = r.detections[0];
+    tr.className = d ? "hit" : "";
+    if (cur !== null && Math.abs(cur - r.freq) < 1) tr.classList.add("current");
+    const what = d ? (r.detections.length > 1 ? `${r.detections.length} rafales` : (ROLES[d.role] || "oui")) : "—";
+    const vals = [mhz(r.freq), what, d ? fmt(d.rho, 3) : fmt(r.rho_median, 3), d ? fmt(d.over, 1) : "—",
+      d ? fmt(d.snr_db) : "—", d ? fmt(d.sig_dbfs) : "—", fmt(r.noise_dbfs), fmt(r.adc_peak_dbfs),
+      d ? fmt(d.cfo_hz / 1e3, 1) : "—", clock(r.time)];
+    vals.forEach((v, i) => { tr.cells[i].textContent = v; });
+    tr.cells[7].className = r.adc_peak_dbfs > -1 ? "warn" : "";
+    tb.append(tr);                       // moves an existing row: keeps the frequency order
+  }
+  for (const [id, tr] of rows) if (!keep.has(id)) { tr.remove(); rows.delete(id); }
+  const eb = $("events").tBodies[0];
+  eb.replaceChildren();
+  for (const e of state.events) {
+    const tr = document.createElement("tr");
+    tr.append(cell(clock(e.time)), cell(mhz(e.freq)), cell(ROLES[e.role] || "—"), cell(fmt(e.rho, 3)), cell(fmt(e.over, 1)),
+      cell(fmt(e.snr_db)), cell(fmt(e.sig_dbfs)), cell(fmt(e.start_us, 1)), cell(String(e.comb)), cell(e.port));
+    eb.append(tr);
+  }
+}
+
+function drawStatus() {
+  const s = $("status");
+  const mode = state.error ? "error" : state.mode;
+  s.className = "pill " + mode;
+  s.textContent = { idle: "arrêté", sweep: "balayage", dwell: "surveillance", error: "erreur" }[mode];
+  $("device").textContent = `${state.serial ? "série " + state.serial + " · " : ""}${state.fpga}`;
+  let text = "—", pct = 0;
+  if (state.error) text = "Erreur : " + state.error;
+  else if (state.current) {
+    const c = state.current;
+    const el = state.now - c.since;
+    text = state.mode === "dwell" ? `Surveillance de ${mhz(c.freq)} MHz (${el.toFixed(1)} s dans ce palier)`
+      : `Balayage : ${mhz(c.freq)} MHz, ${c.index + 1} / ${c.count} (tour ${state.sweeps + 1}), ${el.toFixed(1)} s dans ce palier`;
+    pct = state.mode === "dwell" ? 100 : 100 * (c.index + 0.5) / c.count;
+  } else if (state.dwells) text = `Arrêté ; ${state.dwells} palier(s) faits.`;
+  $("progress").textContent = text;
+  $("progress-bar").style.width = pct + "%";
+}
+
+async function poll() {
+  try {
+    state = await api("/api/state");
+  } catch (err) {
+    $("progress").textContent = "Serveur injoignable : " + err.message;
+    return;
+  }
+  if (!formLoaded) { fillForm(state.cfg); formLoaded = true; }
+  drawStatus(); drawOverview(); drawProfile(); drawTables();
+}
+
+async function init() {
+  const p = await api("/api/presets");
+  presets = p.presets; bands = p.bands;
+  const sel = form.elements.preset;
+  for (const [k, v] of Object.entries(presets)) sel.add(new Option(LABELS[k] || v.label, k));
+  await poll();
+  setInterval(poll, 1000);
+  window.addEventListener("resize", () => { if (state) { drawOverview(); drawProfile(); } });
+}
+init().catch((err) => msg(err.message, "err"));

@@ -1,0 +1,65 @@
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --text: #1d2330; --muted: #6b7280; --line: #dde1e7;
+  --accent: #2563eb; --accent-text: #ffffff; --danger: #c0392b; --ok: #15803d; --warn: #b45309;
+  --hit: #dc2626; --bar: #94a3b8; --plot: #2563eb; --thr: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --panel: #1b2029; --text: #e5e7eb; --muted: #9ca3af; --line: #2d3340;
+    --accent: #3b82f6; --accent-text: #ffffff; --danger: #e05545; --ok: #22c55e; --warn: #f59e0b;
+    --hit: #f87171; --bar: #64748b; --plot: #60a5fa; --thr: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+h1 { font-size: 18px; margin: 0; }
+h1 .sub { color: var(--muted); font-weight: normal; }
+h2 { font-size: 15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.muted { color: var(--muted); font-weight: normal; font-size: 13px; }
+main { display: grid; grid-template-columns: 330px 1fr; gap: 12px; padding: 12px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.content { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+aside.panel { align-self: start; position: sticky; top: 12px; }
+label { display: block; margin: 8px 0 2px; font-weight: 600; font-size: 13px; }
+input, select, textarea { width: 100%; margin-top: 3px; padding: 6px 8px; font: inherit;
+  color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+textarea { font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.note { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button.small { padding: 2px 8px; font-size: 12px; font-weight: normal; }
+.chips button { padding: 3px 9px; font-size: 12px; }
+.buttons { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.buttons input { width: 90px; margin: 0; }
+.msg { margin-top: 8px; font-size: 13px; min-height: 1.2em; }
+.msg.err { color: var(--danger); }
+.msg.ok { color: var(--ok); }
+.pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--line); }
+.pill.idle { color: var(--muted); }
+.pill.sweep, .pill.dwell { color: var(--accent-text); background: var(--ok); border-color: var(--ok); }
+.pill.error { color: var(--accent-text); background: var(--danger); border-color: var(--danger); }
+#progress { font-size: 13px; }
+.bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+#progress-bar { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+canvas { width: 100%; display: block; }
+.tip { position: fixed; pointer-events: none; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px; display: none; z-index: 5; }
+.scroll { overflow: auto; max-height: 420px; }
+.scroll.short { max-height: 300px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); font-weight: 600; font-size: 12px; color: var(--muted); }
+th:first-child, td:first-child { text-align: left; }
+tr.hit td { color: var(--hit); font-weight: 600; }
+tr.current td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+td .warn, td.warn { color: var(--warn); }
