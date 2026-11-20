@@ -11,7 +11,9 @@ for a laptop on battery). Same driver as the page (b210det.py).
         peaks grouped into the detection; 1-2 near the threshold is noise,
         a real burst gives 5 or more)
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
-        attenuator steps: asks for each step, then measures it
+        attenuator steps: asks for the total attenuation in place (any value:
+        3, 6, 10, 20 dB pads and several 6 dB ones add up), Enter takes the
+        next suggested step, then measures it
 
 Every dwell is appended to --log (JSON lines) with the label and the
 attenuation, for the analysis afterwards. The image is loaded into the
@@ -138,7 +140,7 @@ def main():
     ap.add_argument("--pfa", type=float, default=1e-6)
     ap.add_argument("--dwells", type=int, default=10)
     ap.add_argument("--delay", type=float, default=0, help="seconds before the first dwell")
-    ap.add_argument("--steps", default="0,10,20,30,39", help="attenuation steps, dB")
+    ap.add_argument("--steps", default="0,10,20,30,39", help="suggested attenuation steps, dB (any total can be typed)")
     ap.add_argument("--label", default="")
     ap.add_argument("--log", default="/media/ubuntu/capture/field_log.jsonl")
     a = ap.parse_args()
@@ -165,13 +167,23 @@ def main():
                 print(f"{h} détection(s) sur {n} paliers", flush=True)
             else:
                 summary = []
-                for s in [float(x) for x in a.steps.split(",")]:
+                sugg = [float(x) for x in a.steps.split(",") if x.strip()]
+                while True:
+                    hint = f" [Entrée = {sugg[len(summary)]:g}]" if len(summary) < len(sugg) else ""
                     try:
-                        ans = input(f"\a\nMettre {s:g} dB d'atténuation devant le B210, puis Entrée (q = fin) : ")
+                        ans = input(f"\a\nAtténuation TOTALE devant le B210, en dB{hint} (q = fin) : ").strip()
                     except EOFError:
                         ans = "q"
-                    if ans.strip().lower().startswith("q"):
+                    if ans.lower().startswith("q"):
                         break
+                    if not ans and hint:
+                        s = sugg[len(summary)]
+                    else:
+                        try:
+                            s = float(ans.replace(",", "."))
+                        except ValueError:
+                            print("  nombre attendu, par exemple 26 (= 20 + 6)")
+                            continue
                     h, n = measure(r, a, a.dwells, a.label, s, log)
                     summary.append((s, h, n))
                     print(f"  -> {s:g} dB : {h}/{n} détections", flush=True)

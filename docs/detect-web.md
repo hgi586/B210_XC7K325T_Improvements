@@ -52,7 +52,9 @@ the run; in the ground mode also the SNR and the clock error estimated from the
 carrier offset (burst centred on the LO). `--preset` (default `o4_vol`, the
 drone in flight) and `--seconds` (default 1: 2000 slots in flight, 400 frames
 on the ground) set the numerology and the fold. `attn` asks for
-each attenuation step and measures it. Every dwell goes to `--log` (JSON lines)
+the total attenuation in place at each step (any value, so pads add up: 3,
+6, 10, 20 dB and several 6 dB ones; Enter takes the next suggested step) and
+measures it. Every dwell goes to `--log` (JSON lines)
 with its label and attenuation. Set `UHD_LOG_CONSOLE_LEVEL=warning` to keep
 UHD's start-up lines out of the prompts.
 
