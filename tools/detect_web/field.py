@@ -36,17 +36,20 @@ def db(x):
     return 10 * math.log10(max(x, 1e-3) / FS2)
 
 
-def ppm_from_cfo(cfo_hz, lo_hz, near):
+def ppm_from_cfo(cfo_hz, lo_hz, near, spacing_hz=30e3):
     """relative clock error from the carrier offset of a burst centred on the
-    LO: d = -cfo / LO, known modulo 30 kHz / LO; the value nearest `near`"""
-    step = 30e3 / lo_hz * 1e6
+    LO: d = -cfo / LO, known modulo the subcarrier spacing / LO; the value
+    nearest `near`. Only meaningful if the channel centre is the LO to a
+    multiple of the spacing: true for the 30 kHz ground mode on the x.5 MHz
+    raster, not for the 15 kHz flight mode (its centre sits off the raster)."""
+    step = spacing_hz / lo_hz * 1e6
     d = -cfo_hz / lo_hz * 1e6
     return d + step * round((near - d) / step)
 
 
 def scan(r, a, log):
-    r.setup(b210det.PRESETS["o4_10"], a.port, a.gain)
-    p = b210det.PRESETS["o4_10"]
+    p = b210det.PRESETS[a.preset]
+    r.setup(p, a.port, a.gain)
     freqs = b210det.band_centres(a.band, p["spacing_mhz"], p["occupied_mhz"])
     print(f"Bruit par canal, bande {a.band} GHz, entrée {a.port}, gain {r.gain:.0f} dB (drone éteint)")
     print("   MHz   plancher  moyenne  occupé  crête ADC  (dBFS ; occupé = temps à +10 dB du plancher)")
@@ -96,7 +99,7 @@ def measure(r, a, n, label, attn, log):
     for i in range(n):
         res, _ = r.dwell(a.freq * 1e6, a.frames, a.ppm, a.pfa)
         res.pop("plot", None)
-        res.update(kind="dwell", label=label, attn_db=attn, preset="o4_10")
+        res.update(kind="dwell", label=label, attn_db=attn, preset=a.preset)
         log(res)
         v = [d for d in res["detections"] if d.get("role", "").startswith("video")] or res["detections"]
         d = v[0] if v else None
@@ -104,13 +107,18 @@ def measure(r, a, n, label, attn, log):
         t = time.strftime("%H:%M:%S", time.localtime(res["time"]))
         if d:
             hits += 1
-            ppm = ppm_from_cfo(d["cfo_hz"], a.freq * 1e6, a.ppm)
-            snr = "  -  " if d["snr_db"] is None else f"{d['snr_db']:5.1f}"
-            print(f"  {t}  DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  SNR {snr} dB  rho {d['rho']:.3f}  "
-                  f"{d.get('role', '') or '':13s} ppm estimé {ppm:+.2f}  bruit {res['noise_dbfs']:6.1f} "
+            p = b210det.PRESETS[a.preset]
+            ppm = (f"ppm estimé {ppm_from_cfo(d['cfo_hz'], a.freq * 1e6, a.ppm):+.2f}"
+                   if abs(p["rate"] / p["n"] - 30e3) < 1 else "")
+            ground = abs(p["rate"] / p["n"] - 30e3) < 1
+            # SNR from the profile only in the ground mode (short bursts leave
+            # noise-only positions); in flight compare the mean power with the floor
+            snr = ("SNR   -   " if d["snr_db"] is None else f"SNR {d['snr_db']:5.1f} dB") if ground else ""
+            print(f"  {t}  DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  {snr}  rho {d['rho']:.3f}  "
+                  f"{d.get('role', '') or '':13s} {ppm}  puissance moy {res['mean_dbfs']:6.1f} "
                   f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
         else:
-            print(f"  {t}  rien     seuil {res['threshold']:.4f}  bruit {res['noise_dbfs']:6.1f} dBFS  "
+            print(f"  {t}  rien     seuil {res['threshold']:.4f}  puissance moy {res['mean_dbfs']:6.1f} dBFS  "
                   f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
     return hits, n
 
@@ -123,7 +131,9 @@ def main():
     ap.add_argument("--gain", type=float, default=40)
     ap.add_argument("--band", default="2.4", choices=list(b210det.BANDS_MHZ))
     ap.add_argument("--freq", type=float, help="video channel centre, MHz")
-    ap.add_argument("--frames", type=int, default=400)
+    ap.add_argument("--preset", default="o4_vol", choices=list(b210det.PRESETS),
+                    help="o4_vol: DJI O4 in flight (default); o4_10: on the ground")
+    ap.add_argument("--seconds", type=float, default=1.0, help="folded per dwell (frames = seconds / frame)")
     ap.add_argument("--ppm", type=float, default=-3.75)
     ap.add_argument("--pfa", type=float, default=1e-6)
     ap.add_argument("--dwells", type=int, default=10)
@@ -134,6 +144,7 @@ def main():
     a = ap.parse_args()
     if a.cmd != "scan" and a.freq is None:
         ap.error("--freq is needed")
+    a.frames = max(1, round(a.seconds / b210det.PRESETS[a.preset]["frame_s"]))
 
     def log(row):
         with open(a.log, "a") as fh:
@@ -144,8 +155,9 @@ def main():
         if a.cmd == "scan":
             scan(r, a, log)
         else:
-            r.setup(b210det.PRESETS["o4_10"], a.port, a.gain)
-            print(f"{a.freq:.1f} MHz, entrée {a.port}, gain {r.gain:.0f} dB, {a.frames} trames, {a.ppm} ppm", flush=True)
+            r.setup(b210det.PRESETS[a.preset], a.port, a.gain)
+            print(f"{a.freq:.1f} MHz, {b210det.PRESETS[a.preset]['label']}, entrée {a.port}, gain {r.gain:.0f} dB, "
+                  f"{a.frames} trames ({a.seconds:g} s), {a.ppm} ppm", flush=True)
             if a.delay:
                 countdown(a.delay)
             if a.cmd == "watch":

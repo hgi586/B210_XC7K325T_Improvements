@@ -29,12 +29,22 @@ os.environ.setdefault("UHD_LOG_FASTPATH_DISABLE", "1")
 # Numerologies. N, L in samples at `rate`; frame = period folded by the FPGA
 # (one entry per `step` samples over `frame_s`); symbols = K, the host fold.
 # step = 4 x rate / 15.36 MSa/s keeps 9600 entries per 2.5 ms frame.
+#
+# The DJI O4 video has two forms (Mini 5, park test of 2026-11-20). In flight
+# it is LTE-like: 15 kHz spacing, normal CP, 0.5 ms slots of 7 symbols, one
+# long burst (1.75-3.7 ms) every 5 ms. On the ground (and in every capture the
+# o4_* presets were designed on) it sends short 30 kHz bursts, 12 symbols, one
+# per 2.5 ms frame. Each preset sees only its own form.
 PRESETS = {
-    "o4_10": dict(occupied_mhz=9.03, label="DJI O4 video 10 MHz", rate=15.36e6, n=512, l=36, frame_s=2.5e-3, step=4,
+    "o4_vol": dict(occupied_mhz=9.0, label="DJI O4 in flight 10 MHz (15 kHz, LTE-like)", rate=15.36e6, n=1024, l=72,
+                   frame_s=0.5e-3, step=4, symbols=7, spacing_mhz=5.0, tested="Mini 5 in flight (park captures)"),
+    "o4_vol_20": dict(occupied_mhz=18.0, label="DJI O4 in flight 20 MHz (15 kHz, LTE-like)", rate=30.72e6, n=2048, l=144,
+                      frame_s=0.5e-3, step=8, symbols=7, spacing_mhz=9.0, tested="assumed: 20 MHz flight mode not captured"),
+    "o4_10": dict(occupied_mhz=9.03, label="DJI O4 on the ground 10 MHz (30 kHz)", rate=15.36e6, n=512, l=36, frame_s=2.5e-3, step=4,
                   symbols=12, spacing_mhz=5.0, tested="Mini 5 captures, RF loop"),
-    "o4_20": dict(occupied_mhz=18.03, label="DJI O4 video 20 MHz", rate=30.72e6, n=1024, l=72, frame_s=2.5e-3, step=8,
+    "o4_20": dict(occupied_mhz=18.03, label="DJI O4 on the ground 20 MHz (30 kHz)", rate=30.72e6, n=1024, l=72, frame_s=2.5e-3, step=8,
                   symbols=12, spacing_mhz=9.0, tested="Mini 5 captures (host model)"),
-    "o4_40": dict(occupied_mhz=36.03, label="DJI O4 video 40 MHz", rate=61.44e6, n=2048, l=144, frame_s=2.5e-3, step=16,
+    "o4_40": dict(occupied_mhz=36.03, label="DJI O4 on the ground 40 MHz (30 kHz)", rate=61.44e6, n=2048, l=144, frame_s=2.5e-3, step=16,
                   symbols=12, spacing_mhz=18.0, tested="not captured yet"),
     # LTE: 15 kHz spacing, normal CP (the first symbol of each slot has 8
     # (10 MHz) samples more: the fold over the 7 symbols of a 0.5 ms slot
@@ -179,10 +189,12 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     # |y[n]|^2 + |y[n + N]|^2 (hence rho = |C| / (E / 2)), rounded and
     # shifted right by SHIFT, summed over the frames
     scale = 2.0 ** meta["shift"] / (max(meta["frames"], 1) * 2 * l)
-    e_med = float(np.median(prof[:, 2])) * scale
+    # noise: 10th percentile, not the median: a drone in flight transmits
+    # two thirds of the time, so the median entry is inside its bursts
+    e_med = float(np.percentile(prof[:, 2], 10)) * scale
     fs2 = 32768.0 ** 2
     noise_dbfs = 10 * math.log10(max(e_med, 1e-3) / fs2)
-    e_fold_med = float(np.median(e)) or 1.0
+    e_fold_med = float(np.percentile(e, 10)) or 1.0
     frame_us = p["frame_s"] * 1e6
     # a strong burst also leaves partial-fold peaks inside its own K symbols:
     # mask anything weaker that starts within K symbols of a stronger one
@@ -222,7 +234,12 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     nb = 600
     edges = np.linspace(0, rho.size, nb + 1).astype(int)
     plot = [float(rho[edges[i]:edges[i + 1]].max()) for i in range(nb)]
-    return dict(threshold=float(thr), rho_median=float(np.median(rho)), noise_dbfs=noise_dbfs,
+    # mean power over the whole run (signal + noise): with the 0.5 ms slot
+    # fold a drone in flight fills every position two thirds of the time, so
+    # the profile has no noise-only part; compare this with the noise floor
+    # measured with the drone off
+    mean_dbfs = 10 * math.log10(max(float(prof[:, 2].mean()) * scale, 1e-3) / fs2)
+    return dict(threshold=float(thr), rho_median=float(np.median(rho)), noise_dbfs=noise_dbfs, mean_dbfs=mean_dbfs,
                 rho_stationary=abs(c0) / (e_med_raw / 2),
                 detections=dets, plot=plot, plot_us=p["frame_s"] * 1e6)
 
@@ -400,7 +417,7 @@ class Scanner:
         # what a dwell polls to stop early: stop pressed or settings changed
         self.abort = type("Abort", (), {"is_set": lambda _: self.stop_event.is_set() or self.changed.is_set()})()
         self.thread = None
-        self.cfg = dict(preset="o4_10", port="RX2", gain=40.0, frames=400, ppm=-3.75, pfa=1e-6,
+        self.cfg = dict(preset="o4_vol", port="RX2", gain=40.0, frames=2000, ppm=-3.75, pfa=1e-6,
                         freqs="2402.5-2482.5:5, 5727.5-5847.5:5")
         self.mode = "idle"
         self.start_at = None                # delayed start: device time.time() it begins

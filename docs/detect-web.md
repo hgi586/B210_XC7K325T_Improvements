@@ -47,8 +47,11 @@ field.py attn  --fpga IMG --port RX1 --freq 2477.5 --steps 0,10,20,30,39 --dwell
 `scan` reads pwrdet (1 ms average) for 0.5 s per channel: the floor (median),
 the mean power and the share of time 10 dB over the floor. `watch` prints one
 line per dwell: peak over threshold, symbol peaks grouped ("sym": 1-2 near the
-threshold is noise, a real burst gives 5 or more), SNR, and the clock error
-estimated from the carrier offset (burst centred on the LO). `attn` asks for
+threshold is noise, a real burst gives 5 or more), rho and the mean power of
+the run; in the ground mode also the SNR and the clock error estimated from the
+carrier offset (burst centred on the LO). `--preset` (default `o4_vol`, the
+drone in flight) and `--seconds` (default 1: 2000 slots in flight, 400 frames
+on the ground) set the numerology and the fold. `attn` asks for
 each attenuation step and measures it. Every dwell goes to `--log` (JSON lines)
 with its label and attenuation. Set `UHD_LOG_CONSOLE_LEVEL=warning` to keep
 UHD's start-up lines out of the prompts.
@@ -151,9 +154,11 @@ less (40 frames: 1.5 samples per ppm).
 
 | Preset | Rate (MSa/s) | N | L | Frame folded | K | Step (MHz) | Tested |
 |---|---|---|---|---|---|---|---|
-| DJI O4 video 10 MHz (default) | 15.36 | 512 | 36 | 2.5 ms | 12 | 5 | Mini 5 captures (host model); RF loop (below) |
-| DJI O4 video 20 MHz | 30.72 | 1024 | 72 | 2.5 ms | 12 | 9 | Mini 5 captures (host model) |
-| DJI O4 video 40 MHz | 61.44 | 2048 | 144 | 2.5 ms | 12 | 18 | never captured: numerology assumed |
+| DJI O4 in flight 10 MHz (default, `o4_vol`) | 15.36 | 1024 | 72 | 0.5 ms slot | 7 | 5 | Mini 5 in flight, park captures (below) |
+| DJI O4 in flight 20 MHz (`o4_vol_20`) | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | assumed: 20 MHz flight mode not captured |
+| DJI O4 on the ground 10 MHz (`o4_10`) | 15.36 | 512 | 36 | 2.5 ms | 12 | 5 | Mini 5 captures (host model); RF loop (below) |
+| DJI O4 on the ground 20 MHz | 30.72 | 1024 | 72 | 2.5 ms | 12 | 9 | Mini 5 captures (host model) |
+| DJI O4 on the ground 40 MHz | 61.44 | 2048 | 144 | 2.5 ms | 12 | 18 | never captured: numerology assumed |
 | LTE 5 MHz | 7.68 | 512 | 36 | 0.5 ms slot | 7 | 2 | no |
 | LTE 10 MHz | 15.36 | 1024 | 72 | 0.5 ms slot | 7 | 4 | no |
 | LTE 20 MHz | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | no |
@@ -162,6 +167,43 @@ LTE: the first symbol of each slot has a longer CP (by 8 samples at 15.36
 MSa/s), so the 7-symbol fold is off by 2 entries on that symbol. All presets
 run on the radio without errors and without detections on the terminated loop
 (1 s dwells at 2440 MHz).
+
+## The DJI O4 video changes form in flight
+
+Found in the park test of 2026-11-20 (Mini 5, RC 2, drone hovering at about
+67 m altitude, 87 m from the radio, video set to 2467.5 then 2438.5 MHz on
+the RC 2; captures `parc_20261120_1241`, analysis scripts in
+`b210-k7-images/baselines/parc-20261120`):
+
+| | On the ground | In flight |
+|---|---|---|
+| Subcarrier spacing | 30 kHz (symbol 33.3 µs) | 15 kHz (symbol 66.7 µs), normal CP (4.7 µs) |
+| Bursts | 12 symbols, one per 2.5 ms frame | 0.5 ms slots of 7 symbols; one burst of 1.75-3.7 ms every 5 ms, about 67 % of the time |
+| Ground preset (`o4_10`) | 26-48 x threshold | 1.0 x: not seen |
+| Flight preset (`o4_vol`, as LTE 10 MHz) | | 20.9 x and 15.1 x (the two captures) |
+
+All the Mini 5 captures the ground presets were designed on show the ground
+form. In flight the video level was 16 dB higher, yet the ground preset lost
+it, which is what limited the range on 2026-11-19 too. The flight form needs
+the same -3.75 ppm (fold-period search on both captures: best between -4 and
+-3.5 ppm; +-2 ppm costs about 7 %). Its centre sat about 1.2 MHz below the
+frequency chosen on the RC 2, off the 15 kHz grid of the LO, so the clock
+error cannot be read from the carrier offset in this mode.
+
+Margin, from the captures with white noise added (equivalent to an attenuator
+in front of the receiver), flight preset, 1 s:
+
+| Added attenuation (dB) | 0 | 30 | 40 | 45 | 50 | 55 |
+|---|---|---|---|---|---|---|
+| 2467.5 MHz (quiet channel) | 19.8 x | 19.5 x | 11.8 x | 5.4 x | 1.7 x | 0.5 x |
+| 2438.5 MHz | 15.0 x | 13.5 x | 6.9 x | 1.6 x | 0.8 x | 0.5 x |
+
+about 51 and 46 dB of margin at about 87 m. The slot fold also reads back only
+1920 entries (0.5 s instead of 2.6 s), so a sweep is about four times faster.
+With a 0.5 ms fold the drone fills every profile position two thirds of the
+time: there is no noise-only part, so the SNR cannot be estimated from the
+profile; the mean power of the run is shown instead, to compare with the floor
+measured with the drone off.
 
 ## Results on the RF loop
 

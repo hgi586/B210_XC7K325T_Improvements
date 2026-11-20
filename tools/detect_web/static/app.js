@@ -3,7 +3,8 @@
 "use strict";
 
 const LABELS = {
-  o4_10: "DJI O4 vidéo 10 MHz (défaut)", o4_20: "DJI O4 vidéo 20 MHz", o4_40: "DJI O4 vidéo 40 MHz",
+  o4_vol: "DJI O4 en vol 10 MHz (15 kHz, défaut)", o4_vol_20: "DJI O4 en vol 20 MHz (15 kHz)",
+  o4_10: "DJI O4 au sol 10 MHz (30 kHz)", o4_20: "DJI O4 au sol 20 MHz (30 kHz)", o4_40: "DJI O4 au sol 40 MHz (30 kHz)",
   lte_5: "LTE 5 MHz", lte_10: "LTE 10 MHz", lte_20: "LTE 20 MHz",
 };
 const TESTED = {
@@ -11,8 +12,10 @@ const TESTED = {
   "Mini 5 captures (host model)": "testé sur les captures du Mini 5 (modèle hôte)",
   "not captured yet": "jamais capturé : numérologie supposée",
   "not tested": "pas encore testé",
+  "Mini 5 in flight (park captures)": "testé : Mini 5 en vol (captures du parc)",
+  "assumed: 20 MHz flight mode not captured": "supposé : le mode vol 20 MHz n'a pas été capturé",
 };
-const READ_S = 2.6;               // profile readout over USB, per dwell
+const READ_RATE = 3700;            // profile entries read per second over USB
 const ROLES = { "video (drone)": "vidéo (drone)", controller: "télécommande" };
 
 let presets = {}, bands = {}, state = null, formLoaded = false;
@@ -67,8 +70,9 @@ function presetInfo() {
   const fr = Number(form.elements.frames.value);
   const t = fr * p.frame_s;
   const n = countFreqs();
+  const read = p.frame_s * p.rate / p.step / READ_RATE;
   $("frames-info").textContent = `Acquisition ${t < 1 ? (t * 1e3).toFixed(0) + " ms" : t.toFixed(2) + " s"} ` +
-    `+ lecture ${READ_S} s par fréquence` + (n ? ` ; balayage de ${n} fréquences ≈ ${fmtDur(n * (t + READ_S + 0.1))}` : "");
+    `+ lecture ${read.toFixed(1)} s par fréquence` + (n ? ` ; balayage de ${n} fréquences ≈ ${fmtDur(n * (t + read + 0.1))}` : "");
 }
 
 function fmtDur(s) { return s < 90 ? `${s.toFixed(0)} s` : `${(s / 60).toFixed(1)} min`; }
@@ -100,7 +104,15 @@ document.querySelectorAll("[data-band]").forEach((b) => b.addEventListener("clic
   form.elements.freqs.value = band === "all" ? `${bandRange("2.4")}, ${bandRange("5.8")}` : bandRange(band);
   presetInfo();
 }));
-form.elements.preset.addEventListener("change", presetInfo);
+form.elements.preset.addEventListener("change", () => {
+  // keep about 1 s of folding: 400 frames of 2.5 ms, 2000 slots of 0.5 ms
+  const p = presets[form.elements.preset.value];
+  const fr = String(Math.round(1 / p.frame_s));
+  const sel = form.elements.frames;
+  if (![...sel.options].some((o) => o.value === fr)) sel.add(new Option(fr, fr));
+  sel.value = fr;
+  presetInfo();
+});
 form.elements.frames.addEventListener("change", presetInfo);
 form.elements.freqs.addEventListener("input", presetInfo);
 
