@@ -7,7 +7,8 @@ for a laptop on battery). Same driver as the page (b210det.py).
         noise per channel of the band, drone off: floor (median over 0.5 s),
         mean power and the share of time with bursts 10 dB over the floor
     field.py watch --fpga IMG --freq MHZ [--dwells 10] [--delay S] [--label TEXT]
-        repeated dwells on one frequency, one line per dwell ("sym": symbol
+        repeated dwells on one frequency, one line per dwell and per form
+        ([vol] 15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both) ("sym": symbol
         peaks grouped into the detection; 1-2 near the threshold is noise,
         a real burst gives 5 or more)
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
@@ -50,7 +51,7 @@ def ppm_from_cfo(cfo_hz, lo_hz, near, spacing_hz=30e3):
 
 
 def scan(r, a, log):
-    p = b210det.PRESETS[a.preset]
+    p = b210det.PRESETS[b210det.members(a.preset)[0]]
     r.setup(p, a.port, a.gain)
     freqs = b210det.band_centres(a.band, p["spacing_mhz"], p["occupied_mhz"])
     print(f"Bruit par canal, bande {a.band} GHz, entrée {a.port}, gain {r.gain:.0f} dB (drone éteint)")
@@ -95,47 +96,62 @@ def countdown(seconds):
     print("\r  mesure en cours          ", flush=True)
 
 
+TAGS = {"o4_vol": "vol", "o4_10": "sol"}
+
+
 def measure(r, a, n, label, attn, log):
-    """n dwells on a.freq; returns (detections, n)"""
-    hits = 0
+    """n dwells on a.freq, each with every numerology of a.preset (in flight
+    and on the ground for o4_both); returns ({preset: detections}, n)"""
+    names = b210det.members(a.preset)
+    hits = {name: 0 for name in names}
     for i in range(n):
-        res, _ = r.dwell(a.freq * 1e6, a.frames, a.ppm, a.pfa)
-        res.pop("plot", None)
-        res.update(kind="dwell", label=label, attn_db=attn, preset=a.preset)
-        log(res)
-        v = [d for d in res["detections"] if d.get("role", "").startswith("video")] or res["detections"]
-        d = v[0] if v else None
-        warn = " ADC SATURÉ" if res["adc_peak_dbfs"] > -1 else ""
-        t = time.strftime("%H:%M:%S", time.localtime(res["time"]))
-        if d:
-            hits += 1
-            p = b210det.PRESETS[a.preset]
-            ppm = (f"ppm estimé {ppm_from_cfo(d['cfo_hz'], a.freq * 1e6, a.ppm):+.2f}"
-                   if abs(p["rate"] / p["n"] - 30e3) < 1 else "")
-            ground = abs(p["rate"] / p["n"] - 30e3) < 1
-            # SNR from the profile only in the ground mode (short bursts leave
-            # noise-only positions); in flight compare the mean power with the floor
-            snr = ("SNR   -   " if d["snr_db"] is None else f"SNR {d['snr_db']:5.1f} dB") if ground else ""
-            print(f"  {t}  DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  {snr}  rho {d['rho']:.3f}  "
-                  f"{d.get('role', '') or '':13s} {ppm}  puissance moy {res['mean_dbfs']:6.1f} "
-                  f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
-        else:
-            print(f"  {t}  rien     seuil {res['threshold']:.4f}  puissance moy {res['mean_dbfs']:6.1f} dBFS  "
-                  f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
+        for name in names:
+            p = b210det.PRESETS[name]
+            if len(names) > 1:
+                r.setup(p, a.port, a.gain)
+            frames = max(1, round(a.seconds / p["frame_s"]))
+            res, _ = r.dwell(a.freq * 1e6, frames, a.ppm, a.pfa)
+            res.pop("plot", None)
+            res.update(kind="dwell", label=label, attn_db=attn, preset=name)
+            log(res)
+            v = [d for d in res["detections"] if d.get("role", "").startswith("video")] or res["detections"]
+            d = v[0] if v else None
+            warn = " ADC SATURÉ" if res["adc_peak_dbfs"] > -1 else ""
+            t = time.strftime("%H:%M:%S", time.localtime(res["time"]))
+            tag = f"[{TAGS.get(name, name)}]"
+            if d:
+                hits[name] += 1
+                ground = abs(p["rate"] / p["n"] - 30e3) < 1
+                # SNR and clock error from the profile only in the ground mode
+                # (short bursts leave noise-only positions, centre on the raster);
+                # in flight compare the mean power with the floor
+                ppm = f"ppm estimé {ppm_from_cfo(d['cfo_hz'], a.freq * 1e6, a.ppm):+.2f}" if ground else ""
+                snr = ("SNR   -   " if d["snr_db"] is None else f"SNR {d['snr_db']:5.1f} dB") if ground else ""
+                print(f"  {t} {tag:5s} DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  {snr}  rho {d['rho']:.3f}  "
+                      f"{d.get('role', '') or '':13s} {ppm}  puissance moy {res['mean_dbfs']:6.1f} "
+                      f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
+            else:
+                print(f"  {t} {tag:5s} rien     seuil {res['threshold']:.4f}  puissance moy {res['mean_dbfs']:6.1f} dBFS  "
+                      f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
     return hits, n
+
+
+def hits_text(hits, n):
+    return ", ".join(f"{TAGS.get(k, k)} {h}/{n}" for k, h in hits.items())
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["scan", "watch", "attn"])
-    ap.add_argument("--fpga", required=True)
+    ap.add_argument("--fpga")
+    ap.add_argument("--fake", action="store_true", help="no radio: synthetic results (fake_radio.py)")
     ap.add_argument("--port", default="RX1", choices=list(b210det.PORTS))
     ap.add_argument("--gain", type=float, default=40)
     ap.add_argument("--band", default="2.4", choices=list(b210det.BANDS_MHZ))
     ap.add_argument("--freq", type=float, help="video channel centre, MHz")
-    ap.add_argument("--preset", default="o4_vol", choices=list(b210det.PRESETS),
-                    help="o4_vol: DJI O4 in flight (default); o4_10: on the ground")
-    ap.add_argument("--seconds", type=float, default=1.0, help="folded per dwell (frames = seconds / frame)")
+    ap.add_argument("--preset", default="o4_both", choices=list(b210det.COMBOS) + list(b210det.PRESETS),
+                    help="o4_both: both DJI O4 forms in turn (default); o4_vol: in flight (15 kHz); o4_10: on the ground (30 kHz)")
+    ap.add_argument("--seconds", type=float, default=1.0, help="folded per dwell and per form (frames = seconds / frame)")
     ap.add_argument("--ppm", type=float, default=-3.75)
     ap.add_argument("--pfa", type=float, default=1e-6)
     ap.add_argument("--dwells", type=int, default=10)
@@ -146,25 +162,30 @@ def main():
     a = ap.parse_args()
     if a.cmd != "scan" and a.freq is None:
         ap.error("--freq is needed")
-    a.frames = max(1, round(a.seconds / b210det.PRESETS[a.preset]["frame_s"]))
+    if not a.fake and not a.fpga:
+        ap.error("--fpga is needed (or --fake)")
+    if a.fake:
+        import fake_radio
+        b210det.Radio = fake_radio.FakeRadio
 
     def log(row):
         with open(a.log, "a") as fh:
             fh.write(json.dumps(row) + "\n")
 
-    r = b210det.Radio(a.fpga)
+    r = b210det.Radio(a.fpga or "fake.bin")
     try:
         if a.cmd == "scan":
             scan(r, a, log)
         else:
-            r.setup(b210det.PRESETS[a.preset], a.port, a.gain)
-            print(f"{a.freq:.1f} MHz, {b210det.PRESETS[a.preset]['label']}, entrée {a.port}, gain {r.gain:.0f} dB, "
-                  f"{a.frames} trames ({a.seconds:g} s), {a.ppm} ppm", flush=True)
+            r.setup(b210det.PRESETS[b210det.members(a.preset)[0]], a.port, a.gain)
+            label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
+            print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
+                  f"{a.seconds:g} s par mode, {a.ppm} ppm", flush=True)
             if a.delay:
                 countdown(a.delay)
             if a.cmd == "watch":
                 h, n = measure(r, a, a.dwells, a.label, None, log)
-                print(f"{h} détection(s) sur {n} paliers", flush=True)
+                print(f"Détections : {hits_text(h, n)} paliers", flush=True)
             else:
                 summary = []
                 sugg = [float(x) for x in a.steps.split(",") if x.strip()]
@@ -186,8 +207,8 @@ def main():
                             continue
                     h, n = measure(r, a, a.dwells, a.label, s, log)
                     summary.append((s, h, n))
-                    print(f"  -> {s:g} dB : {h}/{n} détections", flush=True)
-                print("\nRésumé : " + ", ".join(f"{s:g} dB {h}/{n}" for s, h, n in summary), flush=True)
+                    print(f"  -> {s:g} dB : {hits_text(h, n)}", flush=True)
+                print("\nRésumé : " + " ; ".join(f"{s:g} dB {hits_text(h, n)}" for s, h, n in summary), flush=True)
     except KeyboardInterrupt:
         print("\ninterrompu", flush=True)
     sys.stdout.flush()

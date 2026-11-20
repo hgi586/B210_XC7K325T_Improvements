@@ -49,9 +49,11 @@ the mean power and the share of time 10 dB over the floor. `watch` prints one
 line per dwell: peak over threshold, symbol peaks grouped ("sym": 1-2 near the
 threshold is noise, a real burst gives 5 or more), rho and the mean power of
 the run; in the ground mode also the SNR and the clock error estimated from the
-carrier offset (burst centred on the LO). `--preset` (default `o4_vol`, the
-drone in flight) and `--seconds` (default 1: 2000 slots in flight, 400 frames
-on the ground) set the numerology and the fold. `attn` asks for
+carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
+step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
+`o4_10` for one only) and `--seconds` (default 1 per form: 2000 slots in
+flight, 400 frames on the ground) set the numerology and the fold. `--fake`
+runs without a radio (synthetic results, `fake_radio.py`), for testing. `attn` asks for
 the total attenuation in place at each step (any value, so pads add up: 3,
 6, 10, 20 dB and several 6 dB ones; Enter takes the next suggested step) and
 measures it. Every dwell goes to `--log` (JSON lines)
@@ -153,6 +155,17 @@ O4 report). Use 0 ppm on the RF loop. With fewer frames the setting matters
 less (40 frames: 1.5 samples per ppm).
 
 ## Presets
+
+The default, **DJI O4 in flight + on the ground** (`o4_both`), runs the two
+10 MHz forms one after the other at each frequency (same sample rate, so no
+master clock change): about 1.6 + 3.8 s per frequency. The page then shows one
+row per frequency and form (column Mode), and the overview the best of the
+two. Why the drone picks one form or the other is not established: flight vs
+ground, or link adaptation (a longer symbol and cyclic prefix for a harder
+channel). An attenuator in front of our receiver does not change the drone's
+own link, so the form can only change with the drone's geometry or channel;
+sweeping both covers either case. `server.py --fake` runs the page without a
+radio.
 
 | Preset | Rate (MSa/s) | N | L | Frame folded | K | Step (MHz) | Tested |
 |---|---|---|---|---|---|---|---|

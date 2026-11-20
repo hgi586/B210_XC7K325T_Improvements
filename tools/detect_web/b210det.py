@@ -57,6 +57,31 @@ PRESETS = {
                    symbols=7, spacing_mhz=9.0, tested="not tested"),
 }
 
+# Several numerologies run one after the other at each frequency (same
+# sample rate, so no master clock change between them). The DJI O4 may pick
+# either subcarrier spacing (flight / ground, perhaps link adaptation): sweep
+# both. The frame count of a combination is for its first preset; the others
+# fold for the same time.
+COMBOS = {
+    "o4_both": dict(label="DJI O4 in flight + on the ground 10 MHz (15 and 30 kHz)", presets=["o4_vol", "o4_10"]),
+}
+
+
+def members(key):
+    """preset names of a preset or a combination"""
+    if key in COMBOS:
+        return list(COMBOS[key]["presets"])
+    if key in PRESETS:
+        return [key]
+    raise ValueError(f"unknown preset {key!r}")
+
+
+def frames_for(key, frames, name):
+    """frames for member `name` so it folds as long as `frames` of the first"""
+    first = PRESETS[members(key)[0]]
+    return max(1, round(frames * first["frame_s"] / PRESETS[name]["frame_s"]))
+
+
 # Bands the DJI O4 uses (channel centres on the x.5 MHz raster).
 BANDS_MHZ = {"2.4": (2400.0, 2483.5), "5.8": (5725.0, 5850.0), "5.2": (5170.0, 5250.0)}
 
@@ -417,13 +442,13 @@ class Scanner:
         # what a dwell polls to stop early: stop pressed or settings changed
         self.abort = type("Abort", (), {"is_set": lambda _: self.stop_event.is_set() or self.changed.is_set()})()
         self.thread = None
-        self.cfg = dict(preset="o4_vol", port="RX2", gain=40.0, frames=2000, ppm=-3.75, pfa=1e-6,
+        self.cfg = dict(preset="o4_both", port="RX2", gain=40.0, frames=2000, ppm=-3.75, pfa=1e-6,
                         freqs="2402.5-2482.5:5, 5727.5-5847.5:5")
         self.mode = "idle"
         self.start_at = None                # delayed start: device time.time() it begins
         self.dwell_freq = None
         self.current = None
-        self.results = {}                   # freq -> latest result (no plot)
+        self.results = {}                   # (freq, preset) -> latest result (no plot)
         self.last = None                    # latest full result (with plot)
         self.events = []                    # detections, newest first
         self.error = None
@@ -438,8 +463,7 @@ class Scanner:
             if k not in cfg:
                 raise ValueError(f"unknown setting {k!r}")
             cfg[k] = v
-        if cfg["preset"] not in PRESETS:
-            raise ValueError(f"unknown preset {cfg['preset']!r}")
+        members(cfg["preset"])
         if cfg["port"] not in PORTS:
             raise ValueError(f"unknown port {cfg['port']!r}")
         cfg["gain"] = float(cfg["gain"])
@@ -507,21 +531,29 @@ class Scanner:
                     mode, dwell_freq = self.mode, self.dwell_freq
                     self.changed.clear()
                 freqs = [dwell_freq] if mode == "dwell" else parse_freqs(cfg["freqs"])
-                preset = PRESETS[cfg["preset"]]
-                self.radio.setup(preset, cfg["port"], cfg["gain"])
+                names = members(cfg["preset"])
+                if len(names) == 1:
+                    self.radio.setup(PRESETS[names[0]], cfg["port"], cfg["gain"])
                 for i, f in enumerate(freqs):
-                    if self.stop_event.is_set():
+                    if self.stop_event.is_set() or self.changed.is_set():
                         break
-                    with self.lock:
-                        self.current = dict(freq=f, index=i, count=len(freqs), since=time.time())
-                    out = self.radio.dwell(f, cfg["frames"], cfg["ppm"], cfg["pfa"], stop_event=self.abort)
-                    if out is None:
-                        break                       # stopped, or new settings: restart with them
-                    res, prof = out
-                    res["preset"] = cfg["preset"]
-                    self._store(res, prof)
-                    if self.changed.is_set():
-                        break
+                    for name in names:
+                        if len(names) > 1:
+                            self.radio.setup(PRESETS[name], cfg["port"], cfg["gain"])
+                        with self.lock:
+                            self.current = dict(freq=f, index=i, count=len(freqs), since=time.time(), preset=name)
+                        out = self.radio.dwell(f, frames_for(cfg["preset"], cfg["frames"], name), cfg["ppm"],
+                                               cfg["pfa"], stop_event=self.abort)
+                        if out is None:
+                            break                   # stopped, or new settings: restart with them
+                        res, prof = out
+                        res["preset"] = name
+                        self._store(res, prof)
+                        if self.changed.is_set():
+                            break
+                    else:
+                        continue
+                    break
                 with self.lock:
                     if not self.changed.is_set() and not self.stop_event.is_set():
                         self.sweeps += 1
@@ -537,7 +569,7 @@ class Scanner:
         short = {k: v for k, v in res.items() if k != "plot"}
         with self.lock:
             self.dwells += 1
-            self.results[res["freq"]] = short
+            self.results[(res["freq"], res["preset"])] = short
             self.last = res
             self.last_profile = prof
             for d in res["detections"]:
@@ -561,10 +593,11 @@ class Scanner:
             want = set(parse_freqs(self.cfg["freqs"]))
             if self.dwell_freq is not None and self.mode == "dwell":
                 want.add(self.dwell_freq)
-            rows = [r for f, r in self.results.items() if f in want]
+            order = members(self.cfg["preset"])
+            rows = [r for (f, p), r in self.results.items() if f in want and p in order]
             return dict(cfg=self.cfg, mode=self.mode, dwell_freq=self.dwell_freq, current=self.current,
                         start_at=self.start_at,
                         error=self.error, sweeps=self.sweeps, dwells=self.dwells,
-                        results=sorted(rows, key=lambda r: r["freq"]),
+                        results=sorted(rows, key=lambda r: (r["freq"], order.index(r["preset"]))),
                         events=self.events[:100], last=self.last, serial=self.radio.serial,
                         fpga=os.path.basename(self.radio.fpga), now=time.time())

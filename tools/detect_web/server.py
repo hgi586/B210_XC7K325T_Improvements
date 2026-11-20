@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self._send(200, self.scanner.state())
         if path == "/api/presets":
-            return self._send(200, dict(presets=b210det.PRESETS, ports=list(b210det.PORTS),
+            return self._send(200, dict(presets=b210det.PRESETS, combos=b210det.COMBOS, ports=list(b210det.PORTS),
                                         bands=b210det.BANDS_MHZ))
         if path == "/":
             path = "/index.html"
@@ -97,7 +97,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fpga", required=True, help="detector image (.bin), loaded into RAM only")
+    ap.add_argument("--fpga", help="detector image (.bin), loaded into RAM only")
+    ap.add_argument("--fake", action="store_true", help="no radio: synthetic results (fake_radio.py), to test the page")
     ap.add_argument("--args", default="", help="extra UHD device arguments (serial=...)")
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0: the whole network)")
     ap.add_argument("--port", type=int, default=8080)
@@ -107,18 +108,23 @@ def main():
                          "(RF loop TRX2 -> attenuator -> RX port needed; 15.36 MSa/s presets only; 0 ppm)")
     ap.add_argument("--loop-tx-gain", type=float, default=30.0)
     a = ap.parse_args()
-    if not os.environ.get("UHD_IMAGES_DIR"):
+    if not a.fake and not a.fpga:
+        ap.error("--fpga is needed (or --fake)")
+    if a.fake:
+        import fake_radio
+        b210det.Radio = fake_radio.FakeRadio
+    elif not os.environ.get("UHD_IMAGES_DIR"):
         print("warning: UHD_IMAGES_DIR is not set (the clone needs its own FX3 firmware)", file=sys.stderr)
-    radio = b210det.Radio(a.fpga, a.args)
+    radio = b210det.Radio(a.fpga or "fake.bin", a.args)
     Handler.scanner = b210det.Scanner(radio, a.log)
     if a.loop_tx:
         import loop_selftest
         cfg = Handler.scanner.cfg
-        radio.setup(b210det.PRESETS[cfg["preset"]], cfg["port"], cfg["gain"])   # RX streamer first
+        radio.setup(b210det.PRESETS[b210det.members(cfg["preset"])[0]], cfg["port"], cfg["gain"])   # RX streamer first
         loop_selftest.start_tx(radio, a.loop_tx * 1e6, a.loop_tx_gain)
         print(f"loop test: transmitting bursts on TRX2 at {a.loop_tx} MHz, TX gain {a.loop_tx_gain} dB", flush=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
-    print(f"detector ready ({radio.serial}, {os.path.basename(a.fpga)}): http://{a.host}:{a.port}/", flush=True)
+    print(f"detector ready ({radio.serial}, {os.path.basename(radio.fpga)}): http://{a.host}:{a.port}/", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
