@@ -55,6 +55,11 @@ results; only the frequencies of the present list are shown):
   raster with the preset's step, chosen so that every channel lies entirely
   inside one dwell's sampled band.
 
+**Délai avant le début des mesures** (s, default 0): the sweep or the watch
+starts that long after the button, for someone alone who has to walk to the
+drone and take off. The server keeps the countdown (closing the page does not
+cancel it); **Arrêter** cancels it.
+
 Buttons: start / stop the sweep (it repeats until stopped), watch one frequency
 (**Surveiller**: repeated dwells on it; also by clicking a bar of the
 overview or a row's button), clear the results.

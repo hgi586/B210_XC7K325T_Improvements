@@ -47,6 +47,7 @@ button.small { padding: 2px 8px; font-size: 12px; font-weight: normal; }
   border: 1px solid var(--line); }
 .pill.idle { color: var(--muted); }
 .pill.sweep, .pill.dwell { color: var(--accent-text); background: var(--ok); border-color: var(--ok); }
+.pill.wait { color: var(--accent-text); background: var(--warn); border-color: var(--warn); }
 .pill.error { color: var(--accent-text); background: var(--danger); border-color: var(--danger); }
 #progress { font-size: 13px; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }

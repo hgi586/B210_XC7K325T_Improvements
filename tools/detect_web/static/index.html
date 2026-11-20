@@ -68,6 +68,11 @@
     </div>
     <div id="freqs-info" class="note">Liste : 2402.5-2482.5:5 (début-fin:pas) ou valeurs séparées par des virgules.</div>
 
+    <label>Délai avant le début des mesures (s)
+      <input id="delay" type="number" min="0" max="3600" step="any" value="0">
+    </label>
+    <div class="note">Le temps d'aller au drone et de le faire décoller : le balayage ou la surveillance commence après ce délai.</div>
+
     <div class="buttons">
       <button type="submit" id="apply">Appliquer</button>
       <button type="button" id="start" class="primary">Démarrer le balayage</button>

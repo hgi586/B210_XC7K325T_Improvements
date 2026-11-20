@@ -403,6 +403,7 @@ class Scanner:
         self.cfg = dict(preset="o4_10", port="RX2", gain=40.0, frames=400, ppm=-3.75, pfa=1e-6,
                         freqs="2402.5-2482.5:5, 5727.5-5847.5:5")
         self.mode = "idle"
+        self.start_at = None                # delayed start: device time.time() it begins
         self.dwell_freq = None
         self.current = None
         self.results = {}                   # freq -> latest result (no plot)
@@ -446,7 +447,11 @@ class Scanner:
             self.cfg = cfg
             self.changed.set()
 
-    def start(self, mode, freq=None):
+    def start(self, mode, freq=None, delay=0.0):
+        """sweep or dwell, after `delay` seconds (time to walk to the drone)"""
+        delay = float(delay or 0)
+        if not 0 <= delay <= 3600:
+            raise ValueError("delay 0..3600 s")
         self.stop()
         with self.lock:
             if mode == "dwell":
@@ -457,6 +462,7 @@ class Scanner:
                 raise ValueError(f"mode {mode!r}")
             self.mode = mode
             self.error = None
+            self.start_at = time.time() + delay if delay > 0 else None
         self.stop_event.clear()
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -469,9 +475,15 @@ class Scanner:
         with self.lock:
             self.mode = "idle"
             self.current = None
+            self.start_at = None
 
     def _loop(self):
         try:
+            if self.start_at is not None:
+                if self.stop_event.wait(max(0.0, self.start_at - time.time())):
+                    return                          # stopped during the countdown
+                with self.lock:
+                    self.start_at = None
             while not self.stop_event.is_set():
                 with self.lock:
                     cfg = dict(self.cfg)
@@ -534,6 +546,7 @@ class Scanner:
                 want.add(self.dwell_freq)
             rows = [r for f, r in self.results.items() if f in want]
             return dict(cfg=self.cfg, mode=self.mode, dwell_freq=self.dwell_freq, current=self.current,
+                        start_at=self.start_at,
                         error=self.error, sweeps=self.sweeps, dwells=self.dwells,
                         results=sorted(rows, key=lambda r: r["freq"]),
                         events=self.events[:100], last=self.last, serial=self.radio.serial,

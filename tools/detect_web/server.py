@@ -14,7 +14,7 @@ a dwell on one frequency, and shows what each dwell found. API (JSON):
   GET  /api/state            settings, progress, latest results and detections
   GET  /api/presets          numerologies, ports, bands
   POST /api/config {..}      change settings (applied from the next dwell)
-  POST /api/start  {"mode": "sweep"} or {"mode": "dwell", "freq": Hz}
+  POST /api/start  {"mode": "sweep"} or {"mode": "dwell", "freq": Hz}, optional "delay": s
   POST /api/stop, POST /api/clear
 """
 import argparse
@@ -83,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/config":
                 self.scanner.set_config(body)
             elif self.path == "/api/start":
-                self.scanner.start(body.get("mode", "sweep"), body.get("freq"))
+                self.scanner.start(body.get("mode", "sweep"), body.get("freq"), body.get("delay", 0))
             elif self.path == "/api/stop":
                 self.scanner.stop()
             elif self.path == "/api/clear":

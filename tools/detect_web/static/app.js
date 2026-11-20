@@ -115,9 +115,20 @@ form.addEventListener("submit", async (e) => {
     poll();
   } catch (err) { msg("Refusé : " + err.message, "err"); }
 });
+function delay() {
+  const v = $("delay").value.trim();
+  if (v === "") return 0;
+  const d = num(v, "délai");
+  if (d < 0 || d > 3600) throw new Error("délai : 0 à 3600 s");
+  return d;
+}
+
 $("start").addEventListener("click", async () => {
-  try { await apply(); await api("/api/start", { mode: "sweep" }); msg("Balayage démarré.", "ok"); poll(); }
-  catch (err) { msg(err.message, "err"); }
+  try {
+    const d = delay();
+    await apply(); await api("/api/start", { mode: "sweep", delay: d });
+    msg(d ? `Balayage dans ${d} s.` : "Balayage démarré.", "ok"); poll();
+  } catch (err) { msg(err.message, "err"); }
 });
 $("stop").addEventListener("click", async () => {
   try { msg("Arrêt…"); await api("/api/stop", {}); msg("Arrêté.", "ok"); poll(); } catch (err) { msg(err.message, "err"); }
@@ -127,8 +138,11 @@ $("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value.re
 
 async function dwell(hz) {
   if (!(hz > 0)) { msg("Indiquer une fréquence en MHz.", "err"); return; }
-  try { await apply(); await api("/api/start", { mode: "dwell", freq: hz }); msg(`Surveillance de ${mhz(hz)} MHz.`, "ok"); poll(); }
-  catch (err) { msg(err.message, "err"); }
+  try {
+    const d = delay();
+    await apply(); await api("/api/start", { mode: "dwell", freq: hz, delay: d });
+    msg(d ? `Surveillance de ${mhz(hz)} MHz dans ${d} s.` : `Surveillance de ${mhz(hz)} MHz.`, "ok"); poll();
+  } catch (err) { msg(err.message, "err"); }
 }
 
 // ---- drawing -----------------------------------------------------------------
@@ -288,13 +302,19 @@ function drawTables() {
 
 function drawStatus() {
   const s = $("status");
-  const mode = state.error ? "error" : state.mode;
+  const waiting = !state.error && state.start_at && state.start_at > state.now;
+  const mode = state.error ? "error" : waiting ? "wait" : state.mode;
   s.className = "pill " + mode;
-  s.textContent = { idle: "arrêté", sweep: "balayage", dwell: "surveillance", error: "erreur" }[mode];
+  s.textContent = { idle: "arrêté", sweep: "balayage", dwell: "surveillance", error: "erreur", wait: "attente" }[mode];
   $("device").textContent = `${state.serial ? "série " + state.serial + " · " : ""}${state.fpga}`;
   let text = "—", pct = 0;
   if (state.error) text = "Erreur : " + state.error;
-  else if (state.current) {
+  else if (waiting) {
+    const left = state.start_at - state.now;
+    const what = state.mode === "dwell" ? `de la surveillance de ${mhz(state.dwell_freq)} MHz` : "du balayage";
+    text = `Début ${what} dans ${Math.ceil(left)} s (à ${clock(state.start_at)}). « Arrêter » l'annule.`;
+    pct = 0;
+  } else if (state.current) {
     const c = state.current;
     const el = state.now - c.since;
     text = state.mode === "dwell" ? `Surveillance de ${mhz(c.freq)} MHz (${el.toFixed(1)} s dans ce palier)`
