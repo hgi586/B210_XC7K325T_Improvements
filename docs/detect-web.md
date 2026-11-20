@@ -34,6 +34,25 @@ then open <http://127.0.0.1:8080/>. The image is loaded into the FPGA's RAM
 
 Requirements: UHD 4.x with its Python bindings, NumPy. Nothing else.
 
+## Field measurements without the page (`field.py`)
+
+For a laptop on battery: terminal only, no browser, same driver.
+
+```bash
+field.py scan  --fpga IMG --port RX1 --band 2.4          # noise per channel, drone off
+field.py watch --fpga IMG --port RX1 --freq 2477.5 --dwells 8 --delay 120
+field.py attn  --fpga IMG --port RX1 --freq 2477.5 --steps 0,10,20,30,39 --dwells 4
+```
+
+`scan` reads pwrdet (1 ms average) for 0.5 s per channel: the floor (median),
+the mean power and the share of time 10 dB over the floor. `watch` prints one
+line per dwell: peak over threshold, symbol peaks grouped ("sym": 1-2 near the
+threshold is noise, a real burst gives 5 or more), SNR, and the clock error
+estimated from the carrier offset (burst centred on the LO). `attn` asks for
+each attenuation step and measures it. Every dwell goes to `--log` (JSON lines)
+with its label and attenuation. Set `UHD_LOG_CONSOLE_LEVEL=warning` to keep
+UHD's start-up lines out of the prompts.
+
 ## The page
 
 Settings (**Appliquer**: the dwell in progress is dropped and the list starts
