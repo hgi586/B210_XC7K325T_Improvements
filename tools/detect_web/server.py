@@ -15,6 +15,7 @@ a dwell on one frequency, and shows what each dwell found. API (JSON):
   GET  /api/presets          numerologies, ports, bands
   POST /api/config {..}      change settings (applied from the next dwell)
   POST /api/start  {"mode": "sweep"} or {"mode": "dwell", "freq": Hz}, optional "delay": s
+  POST /api/zc_learn {"freq": Hz}  learn the drone's Zadoff-Chu (flying), for the correlator
   POST /api/stop, POST /api/clear
 """
 import argparse
@@ -86,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.scanner.start(body.get("mode", "sweep"), body.get("freq"), body.get("delay", 0))
             elif self.path == "/api/stop":
                 self.scanner.stop()
+            elif self.path == "/api/zc_learn":
+                return self._send(200, self.scanner.zc_learn(body["freq"]))
             elif self.path == "/api/clear":
                 self.scanner.clear()
             else:

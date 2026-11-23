@@ -160,6 +160,17 @@ $("stop").addEventListener("click", async () => {
 });
 $("clear").addEventListener("click", async () => { await api("/api/clear", {}); poll(); });
 $("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value.replace(",", ".")) * 1e6));
+$("zc-learn").addEventListener("click", async () => {
+  const hz = Number($("dwell-freq").value.replace(",", ".")) * 1e6;
+  if (!(hz > 0)) { msg("Indiquer la fréquence de la vidéo en MHz (drone en vol).", "err"); return; }
+  try {
+    msg(`Apprentissage du ZC à ${mhz(hz)} MHz…`);
+    const z = await api("/api/zc_learn", { freq: hz });
+    msg(`ZC appris : ${z.zc_bursts} rafales sur ${z.bursts}, séquences ${z.groups.join(", ")} ` +
+        `(gardée : ${z.chosen}), cohérence ${z.coherence.toFixed(2)}. Relancer la surveillance ou le balayage.`, "ok");
+    poll();
+  } catch (err) { msg("Apprentissage impossible : " + err.message, "err"); }
+});
 
 async function dwell(hz) {
   if (!(hz > 0)) { msg("Indiquer une fréquence en MHz.", "err"); return; }
@@ -313,7 +324,8 @@ function drawTables() {
     const d = r.detections[0];
     tr.className = d ? "hit" : "";
     if (cur !== null && Math.abs(cur - r.freq) < 1) tr.classList.add("current");
-    const what = d ? (r.detections.length > 1 ? `${r.detections.length} rafales` : (ROLES[d.role] || "oui")) : "—";
+    let what = d ? (r.detections.length > 1 ? `${r.detections.length} rafales` : (ROLES[d.role] || "oui")) : "—";
+    if (r.zc) what += ` · ZC ${r.zc.count}`;
     const gr = ground(r.preset);
     const vals = [mhz(r.freq), modeName(r.preset), what, d ? fmt(d.rho, 3) : fmt(r.rho_median, 3), d ? fmt(d.over, 1) : "—",
       d && gr ? fmt(d.snr_db) : "—", d && gr ? fmt(d.sig_dbfs) : "—", gr ? fmt(r.noise_dbfs) : fmt(r.mean_dbfs),

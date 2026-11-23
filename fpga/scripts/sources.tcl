@@ -102,5 +102,6 @@ set VERILOG_SOURCES {
   fpga/lib/detect/ofdmdet_core.v
   fpga/lib/detect/pwrdet_core.v
   fpga/top/b200/detect_monitor.v
+  fpga/top/b200/zc_monitor.v
   fpga/top/b200/b200.v
 }

@@ -294,6 +294,10 @@ class Radio:
                                "load the detector image with --fpga")
         caps = self.peek(97) >> 40
         self.nmax_log2, self.lmax_log2, self.pos_log2 = (caps >> 16) & 0xFF, (caps >> 8) & 0xFF, caps & 0xFF
+        # Zadoff-Chu correlator (zc_monitor.v), absent from older images
+        self.has_zc = (self.peek(128) >> 32) == 0x5A434454
+        self.zc = None                      # learned template: dict(template, freq, ...)
+        self.zc_loaded = None               # (frequency, slot) the FPGA template was shifted for
         try:
             self.serial = dict(self.usrp.get_usrp_rx_info(0)).get("mboard_serial", "")
         except Exception:
@@ -316,6 +320,7 @@ class Radio:
             self.streamer = None
             self.usrp.set_master_clock_rate(rate)
             self.mcr = self.usrp.get_master_clock_rate()
+            self.zc_loaded = None           # radio_rst cleared the template
         if self.streamer is None or chan != self.chan or abs(self.usrp.get_rx_rate(chan) - rate) > 1:
             self.usrp.set_rx_rate(rate, chan)
             # an RX streamer (never started) makes UHD enable this channel only
@@ -397,21 +402,100 @@ class Radio:
             prof[a] = (re - ((re >> 31) << 32), im - ((im >> 31) << 32), v & U32)
         return prof, bad
 
+    # --- streaming and the Zadoff-Chu correlator --------------------------------
+
+    def capture(self, seconds):
+        """complex samples (full scale 1) of the set-up channel, streamed through UHD"""
+        uhd = self.uhd
+        n = int(seconds * self.mcr)
+        out = np.zeros(n, np.int32)
+        buf = np.zeros((1, self.streamer.get_max_num_samps()), np.int32)
+        md = uhd.types.RXMetadata()
+        cmd = uhd.types.StreamCMD(uhd.types.StreamMode.num_done)
+        cmd.num_samps = n
+        cmd.stream_now = True
+        self.streamer.issue_stream_cmd(cmd)
+        got = 0
+        while got < n:
+            k = self.streamer.recv(buf, md, 2.0)
+            if md.error_code == uhd.types.RXMetadataErrorCode.timeout:
+                break
+            k = min(k, n - got)
+            out[got:got + k] = buf[0, :k]
+            got += k
+        iq = out[:got].view(np.int16).reshape(-1, 2).astype(np.float32) / 32768.0
+        return (iq[:, 0] + 1j * iq[:, 1]).astype(np.complex64)
+
+    def zc_learn(self, freq, seconds=0.06, settle_s=0.05):
+        """learn the flight-form Zadoff-Chu from samples at freq (zc.learn)"""
+        import zc
+        self.tune(freq)
+        time.sleep(settle_s)
+        y = self.capture(seconds).astype(np.complex128)
+        r = zc.learn(y, self.mcr)
+        r.update(freq=freq, rate=self.mcr, time=time.time())
+        self.zc = r
+        self.zc_loaded = None
+        return r
+
+    def zc_program(self, freq, thresh=24000, holdoff=256):
+        """load the learned template, re-centred for an LO at freq; False if
+        the video channel would fall outside the sampled band"""
+        import zc
+        if not self.has_zc or self.zc is None or abs(self.mcr - self.zc["rate"]) > 1:
+            return False
+        df = self.zc["freq"] - freq
+        if abs(df) > 0.4 * self.mcr:
+            return False
+        if self.zc_loaded != (freq, self.chan):
+            self.poke(128, 0)                                  # disable while writing
+            self.poke(129, self.chan)                          # slot n = UHD channel n
+            self.poke(130, thresh)
+            self.poke(131, holdoff)
+            self.poke(132, 0)
+            for w in zc.words(zc.shift(self.zc["template"], df, self.mcr)):
+                self.poke(133, w)
+            self.zc_loaded = (freq, self.chan)
+        self.poke(128, 0x3)                                    # enable + clear
+        return True
+
+    def zc_read(self, max_events=8):
+        """count, overflow, max (normalised: 1 = perfect match) and the first
+        events since the last clear"""
+        st = self.peek(130)
+        mx = self.peek(131) >> 32
+        ev = []
+        for _ in range(min(max_events, st & 0xFF)):
+            t = self.peek(133)
+            d = self.peek(134)
+            re = ((d >> 48) & 0xFFFF) - (((d >> 63) & 1) << 16)
+            im = ((d >> 32) & 0xFFFF) - (((d >> 47) & 1) << 16)
+            ev.append(dict(time=t, re=re, im=im, level=math.sqrt(d & U32) / 1024))
+            self.poke(128, 0x5)                                # enable + pop
+        return dict(count=int(st >> 32), overflow=bool((st >> 16) & 1), max_level=math.sqrt(mx) / 1024,
+                    events=ev)
+
     def dwell(self, freq, frames=400, ppm=-3.75, pfa=1e-6, settle_s=0.03, stop_event=None):
-        """tune, run, read, analyse. Returns a result dict, or None if stopped."""
+        """tune, run, read, analyse. Returns a result dict, or None if stopped.
+        With a learned Zadoff-Chu (zc_learn) and the flight numerology, the
+        correlator counts its events over the run (result key "zc")."""
         p = self.preset
         t = time.time()
         actual = self.tune(freq)
         time.sleep(settle_s)                                # LO lock, DC tracking (about 5 ms)
+        zc_on = p["n"] * 15e3 == p["rate"] and self.zc_program(freq)
         lv = self.levels()
         # SHIFT: keep a burst at the instantaneous peak power over all frames
         # below 2^30 per entry (32-bit saturation), about 10 dB of headroom
         # over the burst's average power
         worst = max(lv["peak"], 1) * p["l"] * frames
         shift = max(0, min(63, math.ceil(math.log2(worst / 2.0 ** 30))))
+        if zc_on:
+            self.poke(128, 0x3)                              # clear at the start of the run
         st = self.run(frames, ppm, shift, stop_event)
         if st is None:
             return None
+        zc_res = self.zc_read() if zc_on else None
         if st["saturated"] and shift < 60:
             shift += 3
             st = self.run(frames, ppm, shift, stop_event)
@@ -428,7 +512,7 @@ class Radio:
                     frames=st["frames"], ppm=ppm, shift=shift, saturated=st["saturated"], t0=st["t0"],
                     bad_entries=bad, adc_peak_dbfs=adc_dbfs, adc_over=lv["adc_over"],
                     avg_dbfs=10 * math.log10(max(lv["avg"], 1) / 32768.0 ** 2),
-                    run_s=t_run, read_s=time.time() - t - t_run, **a), prof
+                    run_s=t_run, read_s=time.time() - t - t_run, zc=zc_res, **a), prof
 
 
 class Scanner:
@@ -581,6 +665,20 @@ class Scanner:
             with open(self.log_path, "a") as fh:
                 fh.write(json.dumps(short) + "\n")
 
+    def zc_learn(self, freq):
+        """stop, learn the Zadoff-Chu at freq (drone flying), keep a summary"""
+        self.stop()
+        with self.lock:
+            cfg = dict(self.cfg)
+        if not getattr(self.radio, "has_zc", False):
+            raise ValueError("this FPGA image has no Zadoff-Chu correlator")
+        self.radio.setup(PRESETS["o4_vol"], cfg["port"], cfg["gain"])
+        z = self.radio.zc_learn(float(freq))
+        info = {k: v for k, v in z.items() if k != "template"}
+        with self.lock:
+            self.zc_info = info
+        return info
+
     def clear(self):
         with self.lock:
             self.results.clear()
@@ -596,7 +694,7 @@ class Scanner:
             order = members(self.cfg["preset"])
             rows = [r for (f, p), r in self.results.items() if f in want and p in order]
             return dict(cfg=self.cfg, mode=self.mode, dwell_freq=self.dwell_freq, current=self.current,
-                        start_at=self.start_at,
+                        start_at=self.start_at, zc=getattr(self, "zc_info", None),
                         error=self.error, sweeps=self.sweeps, dwells=self.dwells,
                         results=sorted(rows, key=lambda r: (r["freq"], order.index(r["preset"]))),
                         events=self.events[:100], last=self.last, serial=self.radio.serial,

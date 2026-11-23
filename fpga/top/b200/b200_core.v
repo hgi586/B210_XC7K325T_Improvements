@@ -461,11 +461,24 @@ module b200_core
       .rx0(rx0), .rx1(rx1), .vita_time(r0_vita_time),
       .strobe(det_strobe), .strobe_mask(det_strobe_mask));
 
+   /*******************************************************************
+    * Zadoff-Chu correlator (zc_monitor.v) on the raw samples, radio 0's
+    * user settings bus, registers 128-159: a 1024-tap 1-bit template
+    * the host learns from streamed samples (DJI O4 flight form).
+    ******************************************************************/
+   wire [63:0] r0_zc_rb_data;
+   zc_monitor #(.BASE(8'd128)) zc_monitor (
+      .clk(radio_clk), .rst(radio_rst),
+      .set_stb(r0_user_set_stb), .set_addr(r0_user_set_addr), .set_data(r0_user_set_data),
+      .rb_addr(r0_user_rb_addr), .rb_data(r0_zc_rb_data),
+      .rx0(rx0), .rx1(rx1), .vita_time(r0_vita_time));
+
    assign fp_gpio_out = (r0_fp_gpio_out & ~det_strobe_mask) | ({10{det_strobe}} & det_strobe_mask);
    assign fp_gpio_ddr = r0_fp_gpio_ddr | det_strobe_mask;
 
    assign r0_user_rb_data = (r0_user_rb_addr >= 8'd64 && r0_user_rb_addr < 8'd96)  ? r0_adc_rb_data :
                             (r0_user_rb_addr >= 8'd96 && r0_user_rb_addr < 8'd128) ? r0_det_rb_data :
+                            (r0_user_rb_addr >= 8'd128 && r0_user_rb_addr < 8'd160) ? r0_zc_rb_data :
                                                                                      r0_tel_rb_data;
 
    // Host UART bridge: raw bytes to/from the GPS module for stock UHD.

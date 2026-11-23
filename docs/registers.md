@@ -118,4 +118,40 @@ write its address to 106 and read 101 (until `valid`) and 100. t0 is the
 constant extra delay through the DDC (droop compensation, wide-band FIR), to
 calibrate once. The frame-start strobe is the way to check it on a scope.
 
-Registers 128–255 are reserved for future blocks.
+## Zadoff-Chu correlator, `fpga/top/b200/zc_monitor.v` (v1.0)
+
+A programmable 1024-tap correlator on the raw samples of one data slot (slot n
+= UHD channel n), for the first symbol of a known burst: the DJI O4 flight
+form starts its bursts with a Zadoff-Chu symbol and repeats it every 0.5 ms
+slot (`docs/detect-web.md`). The host learns the template from samples streamed
+through UHD and writes it here. Samples and template are reduced to the signs
+of I and Q, so the result does not depend on the gain and a strong
+interference burst weighs no more than noise.
+
+For the window ending at sample n (tap k against sample n − 1023 + k), with a,
+b the sign bits of the sample's I, Q and c, d those of the tap (1 = negative):
+re = 1024 − pc(a⊕c) − pc(b⊕d), im = pc(a⊕d) − pc(b⊕c), mag2 = re² + im²
+(1048576 for a perfect match; noise alone is exponential with mean 1024). An
+event is a local maximum of mag2 over THRESH, at least HOLDOFF + 1 samples
+after the previous one; its time is the vita_time of sample n, the last sample
+of the matched window (the template's last tap).
+
+| N | Write | Readback |
+|---|---|---|
+| 128 | CTRL: bit0 enable (level), bit1 clear count, max and FIFO, bit2 pop the FIFO head | `{"ZCDT", major, minor}` |
+| 129 | CONFIG: [0] slot | `{TAPS_LOG2[7:0], FIFO_LOG2[7:0], 0, slot, enable}` |
+| 130 | THRESH on mag2 (default 24000: about 1e-10 false events per sample in noise) | `{event_count[31:0], 0, overflow (bit 16), 0, fifo_count[7:0]}` |
+| 131 | HOLDOFF [15:0] samples (default 256) | `{max_mag2[31:0], mag2 now[31:0]}` |
+| 132 | TMPL_ADDR: template word (16 taps per word, 0 .. 63) | vita_time of max_mag2 |
+| 133 | TMPL_DATA: taps 16a .. 16a+15, a = TMPL_ADDR, which then increments: bit 2j = sign of I of tap 16a+j (1 = negative), bit 2j+1 = sign of Q; tap 0 is the earliest sample | FIFO head: vita_time |
+| 134 | | FIFO head: `{re[15:0], im[15:0], mag2[31:0]}` |
+| 135 | | `{THRESH[31:0], 0, HOLDOFF[15:0]}` |
+| 136 | | `{TMPL_ADDR, template word at TMPL_ADDR}` |
+
+Reading events: while readback 130 shows fifo_count > 0, read 133 and 134, then
+write 0x5 to 128 (enable + pop). The FIFO holds 32 events; when it is full,
+new events still count (event_count) but set the overflow flag and are lost.
+radio_rst resets everything, the template included: reload it after a master
+clock rate change.
+
+Registers 160–255 are reserved for future blocks.

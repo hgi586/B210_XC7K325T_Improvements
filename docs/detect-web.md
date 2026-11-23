@@ -53,7 +53,16 @@ carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
 step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
 `o4_10` for one only) and `--seconds` (default 1 per form: 2000 slots in
 flight, 400 frames on the ground) set the numerology and the fold. `--fake`
-runs without a radio (synthetic results, `fake_radio.py`), for testing. `attn` asks for
+runs without a radio (synthetic results, `fake_radio.py`), for testing.
+
+`field.py zc --freq MHZ` (drone flying, image with `zc_monitor`): streams 60 ms
+of samples through UHD, finds the bursts' first symbols, keeps those that are a
+Zadoff-Chu (frequency-domain chirp), groups them by sequence, averages the most
+common one into the template (`zc.py`) and saves it as `zc_template.npz` next
+to the log. `watch` and `attn` then load it into the FPGA correlator
+(`zc_monitor.v`, registers 128-136), re-centred for each LO, and add its event
+count over the dwell to the `[vol]` lines (`ZC n évén. max m`, m = 1 for a
+perfect match). The guided script does this step after the free watch. `attn` asks for
 the total attenuation in place at each step (any value, so pads add up: 3,
 6, 10, 20 dB and several 6 dB ones; Enter takes the next suggested step) and
 measures it. Every dwell goes to `--log` (JSON lines)
@@ -219,6 +228,34 @@ With a 0.5 ms fold the drone fills every profile position two thirds of the
 time: there is no noise-only part, so the SNR cannot be estimated from the
 profile; the mean power of the run is shown instead, to compare with the floor
 measured with the drone off.
+
+## Zadoff-Chu correlator (flight form)
+
+Each flight burst starts with a boosted (+10 dB) Zadoff-Chu symbol (a
+frequency-domain chirp: second phase difference coherence 0.99, against 0.03
+for a data symbol), and the same sequence comes back every 0.5 ms slot inside
+the bursts, so a 1-bit correlator on that symbol fires about 1700 times a
+second on a flying Mini 5. The bursts do not all use one sequence: on 80
+bursts of the 21 Nov capture, the 64 at the main position of the 5 ms grid
+share one, those starting about 1 ms later use two others, and two bursts a
+fourth. The main one was the same in the park capture of 20 Nov (another
+channel: only its frequency offset differed), so it belongs to the drone, but
+the template as received depends on where the video sits relative to the LO.
+Hence learning on site (`field.py zc`, the page's "Apprendre le ZC"), and the
+re-centring of the template for each LO.
+
+On the flight capture, the learned 1-bit template still found 29 to 37 of 51
+bursts with 30 to 35 dB of white noise added (40 of 51 without), so per burst
+it reaches about the same level as the 1 s CP fold, and it gives the time of
+each burst to the sample.
+
+`zc_monitor.v` (registers 128-136) is the FPGA side: 1024 taps, signs only
+(four 1024-bit popcounts, no multiplier), about 12 700 LUTs and 2 DSPs.
+Checked against the bit-exact model (`sw/dsp_models/zcdet_model.py`,
+`make -C fpga/sim zc_monitor`: 8 cases on a 64-tap core, synthetic bursts and
+a stretch of the flight capture on the 1024-tap core), and on the radio: no
+event in 10 s of noise at the default threshold, FIFO, holdoff and device
+times as specified, throughput unchanged.
 
 ## Results on the RF loop
 

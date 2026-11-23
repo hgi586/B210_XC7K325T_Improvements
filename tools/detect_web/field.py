@@ -11,6 +11,10 @@ for a laptop on battery). Same driver as the page (b210det.py).
         ([vol] 15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both) ("sym": symbol
         peaks grouped into the detection; 1-2 near the threshold is noise,
         a real burst gives 5 or more)
+    field.py zc    --fpga IMG --freq MHZ
+        drone flying: learn the Zadoff-Chu of its bursts from 60 ms of streamed
+        samples and save it (--zc-file); watch and attn then load it into the
+        FPGA correlator and add its event count to the [vol] lines
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
         attenuator steps: asks for the total attenuation in place (any value:
         3, 6, 10, 20 dB pads and several 6 dB ones add up), Enter takes the
@@ -111,6 +115,9 @@ def measure(r, a, n, label, attn, log):
                 r.setup(p, a.port, a.gain)
             frames = max(1, round(a.seconds / p["frame_s"]))
             res, _ = r.dwell(a.freq * 1e6, frames, a.ppm, a.pfa)
+            z = res.get("zc")
+            zc_txt = (f"  ZC {z['count']:5d} évén. max {z['max_level']:.2f}" + (" (file pleine)" if z["overflow"] else "")
+                      if z else "")
             res.pop("plot", None)
             res.update(kind="dwell", label=label, attn_db=attn, preset=name)
             log(res)
@@ -129,11 +136,43 @@ def measure(r, a, n, label, attn, log):
                 snr = ("SNR   -   " if d["snr_db"] is None else f"SNR {d['snr_db']:5.1f} dB") if ground else ""
                 print(f"  {t} {tag:5s} DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  {snr}  rho {d['rho']:.3f}  "
                       f"{d.get('role', '') or '':13s} {ppm}  puissance moy {res['mean_dbfs']:6.1f} "
-                      f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
+                      f"ADC {res['adc_peak_dbfs']:5.1f}{zc_txt}{warn}", flush=True)
             else:
                 print(f"  {t} {tag:5s} rien     seuil {res['threshold']:.4f}  puissance moy {res['mean_dbfs']:6.1f} dBFS  "
-                      f"ADC {res['adc_peak_dbfs']:5.1f}{warn}", flush=True)
+                      f"ADC {res['adc_peak_dbfs']:5.1f}{zc_txt}{warn}", flush=True)
     return hits, n
+
+
+def learn_zc(r, a, log):
+    """drone flying on a.freq: learn its Zadoff-Chu and save it"""
+    if not getattr(r, "has_zc", False):
+        print("Cette image FPGA n'a pas de corrélateur ZC.", flush=True)
+        return
+    r.setup(b210det.PRESETS["o4_vol"], a.port, a.gain)
+    try:
+        z = r.zc_learn(a.freq * 1e6)
+    except ValueError as e:
+        print(f"Apprentissage impossible : {e}", flush=True)
+        return
+    np.savez(a.zc_file, template=z["template"], freq=z["freq"], rate=z["rate"], time=z["time"],
+             groups=np.array(z["groups"]), coherence=z["coherence"])
+    log(dict(kind="zc_learn", time=z["time"], freq=z["freq"], port=a.port, gain=r.gain, groups=z["groups"],
+             chosen=z["chosen"], bursts=z["bursts"], zc_bursts=z["zc_bursts"], coherence=z["coherence"]))
+    print(f"ZC appris à {a.freq:.1f} MHz : {z['bursts']} rafales, {z['zc_bursts']} avec un ZC, séquences {z['groups']} "
+          f"(gardée : {z['chosen']}), cohérence {z['coherence']:.2f} -> {a.zc_file}", flush=True)
+    # check: the correlator on 1 s with the new template
+    r.zc_program(a.freq * 1e6)
+    time.sleep(1.0)
+    q = r.zc_read(0)
+    print(f"Vérification : {q['count']} événements ZC en 1 s, max {q['max_level']:.2f} (1 = parfait)", flush=True)
+
+
+def load_zc(r, a):
+    """load a saved Zadoff-Chu into the driver (programmed at each dwell)"""
+    if getattr(r, "has_zc", False) and os.path.exists(a.zc_file):
+        z = np.load(a.zc_file)
+        r.zc = dict(template=z["template"], freq=float(z["freq"]), rate=float(z["rate"]))
+        print(f"ZC chargé ({a.zc_file}, appris à {float(z['freq'])/1e6:.1f} MHz)", flush=True)
 
 
 def hits_text(hits, n):
@@ -142,7 +181,7 @@ def hits_text(hits, n):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["scan", "watch", "attn"])
+    ap.add_argument("cmd", choices=["scan", "watch", "attn", "zc"])
     ap.add_argument("--fpga")
     ap.add_argument("--fake", action="store_true", help="no radio: synthetic results (fake_radio.py)")
     ap.add_argument("--port", default="RX1", choices=list(b210det.PORTS))
@@ -159,6 +198,7 @@ def main():
     ap.add_argument("--steps", default="0,10,20,30,39", help="suggested attenuation steps, dB (any total can be typed)")
     ap.add_argument("--label", default="")
     ap.add_argument("--log", default="/media/ubuntu/capture/field_log.jsonl")
+    ap.add_argument("--zc-file", help="learned Zadoff-Chu (default: zc_template.npz next to --log)")
     a = ap.parse_args()
     if a.cmd != "scan" and a.freq is None:
         ap.error("--freq is needed")
@@ -167,6 +207,8 @@ def main():
     if a.fake:
         import fake_radio
         b210det.Radio = fake_radio.FakeRadio
+    if not a.zc_file:
+        a.zc_file = os.path.join(os.path.dirname(os.path.abspath(a.log)), "zc_template.npz")
 
     def log(row):
         with open(a.log, "a") as fh:
@@ -174,10 +216,13 @@ def main():
 
     r = b210det.Radio(a.fpga or "fake.bin")
     try:
-        if a.cmd == "scan":
+        if a.cmd == "zc":
+            learn_zc(r, a, log)
+        elif a.cmd == "scan":
             scan(r, a, log)
         else:
             r.setup(b210det.PRESETS[b210det.members(a.preset)[0]], a.port, a.gain)
+            load_zc(r, a)
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
                   f"{a.seconds:g} s par mode, {a.ppm} ppm", flush=True)

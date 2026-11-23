@@ -2,9 +2,9 @@
 LIB := ../lib
 TOP := ../top/b200
 
-.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor b200_io clean
+.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor zc_monitor b200_io clean
 
-all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor b200_io
+all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor zc_monitor b200_io
 
 gnss_pps_telemetry:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/gnss_pps_telemetry.v \
@@ -72,6 +72,12 @@ DETECT := $(LIB)/detect
 detect_monitor:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/detect_monitor.v $(DETECT)/ofdmdet_core.v $(DETECT)/pwrdet_core.v
 	python3 detect_monitor.py build/$@.vvp build | tee build/$@.log
+	@grep -q '^PASS$$' build/$@.log
+
+# Zadoff-Chu correlator vs. its bit-exact model (slow under Icarus: about 10 min)
+zc_monitor:
+	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/zc_monitor.v
+	python3 zc_monitor.py build/$@.vvp build | tee build/$@.log
 	@grep -q '^PASS$$' build/$@.log
 
 # AD9361 word order (R1/T1 = radio 1) and the RX hand-off to radio_clk, one and
