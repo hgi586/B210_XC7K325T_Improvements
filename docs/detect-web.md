@@ -69,6 +69,38 @@ measures it. Every dwell goes to `--log` (JSON lines)
 with its label and attenuation. Set `UHD_LOG_CONSOLE_LEVEL=warning` to keep
 UHD's start-up lines out of the prompts.
 
+## Another host computer (Raspberry Pi 5): `host_bench.py`
+
+The detection itself runs in the FPGA, so a smaller host does not change the
+sensitivity; it changes how long a dwell takes (the profile is read back one
+entry at a time over USB control transfers) and what can be streamed or
+recorded. `host_bench.py` measures that on any host, receive only:
+
+```bash
+UHD_IMAGES_DIR=~/uhd_images python3 tools/detect_web/host_bench.py --fpga IMG \
+    --stream --disk /path/to/the/capture/disk --json host.json
+```
+
+Reference, this laptop (i7-1185G7, UHD 4.9, image dfabf60):
+
+| Measure | Value |
+|---|---|
+| benchmark_rate 15.36 / 30.72 / 61.44 MSa/s, 10 s | no drop, no overrun |
+| Register reads / writes | 10 700 / 17 500 per second (0.093 / 0.057 ms) |
+| Flight-form dwell (1 s) | 1.82 s: acquisition 1.31 s, readout 0.50 s (1920 entries) |
+| Ground-form dwell (1 s) | 3.70 s: acquisition 1.09 s, readout 2.61 s (9600 entries) |
+| Sweep of 42 frequencies | 3.9 min both forms, 1.3 min flight form only |
+| Host analysis | 1 ms (flight), 10 ms (ground); Zadoff-Chu learning 0.03 s |
+| pyuhd at 15.36 MSa/s, 3 s | complete |
+| Capture disk | 748 MB/s (61.44 MSa/s needs 246) |
+
+On a Raspberry Pi 5 (Raspberry Pi OS 64-bit): `sudo apt install uhd-host
+python3-uhd python3-numpy`, the official 27 W supply (so the USB ports give
+1.6 A; the B210 draws about 0.9 A), the B210 on a blue USB 3 port, and a copy
+of `tools/detect_web/`, the image and `~/uhd_images` (the clone's FX3 files).
+If that UHD refuses the image (FPGA compatibility number), build UHD 4.9 from
+source. Nothing else is needed (numpy only, no scipy).
+
 ## The page
 
 Settings (**Appliquer**: the dwell in progress is dropped and the list starts
