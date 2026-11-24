@@ -41,13 +41,14 @@ For a laptop on battery: terminal only, no browser, same driver.
 ```bash
 field.py scan  --fpga IMG --port RX1 --band 2.4          # noise per channel, drone off
 field.py watch --fpga IMG --port RX1 --freq 2477.5 --dwells 8 --delay 120
+field.py sweep --fpga IMG --port RX1 --band 2.4 --preset o4_vol   # one pass, one dwell per channel
 field.py attn  --fpga IMG --port RX1 --freq 2477.5 --steps 0,10,20,30,39 --dwells 4
 ```
 
 `scan` reads pwrdet (1 ms average) for 0.5 s per channel: the floor (median),
 the mean power and the share of time 10 dB over the floor. `watch` prints one
-line per dwell: peak over threshold, symbol peaks grouped ("sym": 1-2 near the
-threshold is noise, a real burst gives 5 or more), rho and the mean power of
+line per dwell: peak over threshold, "DÉTECTÉ" or "douteux" (under twice the
+threshold, or does not survive without its strongest symbol; not counted), rho and the mean power of
 the run; in the ground mode also the SNR and the clock error estimated from the
 carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
 step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
@@ -141,8 +142,10 @@ Display:
 * **Observations**: the latest dwell at each frequency: detection, rho, peak
   over threshold, SNR, signal and noise level, ADC peak, carrier offset.
 * **Détections**: every detection, newest first, with its position in the
-  frame and the number of symbol peaks grouped into it. For the DJI presets,
-  two bursts 2007.6 µs apart are labelled video (drone) and controller.
+  frame and its reliability (solide / douteuse, see below). For the DJI presets,
+  two bursts 2007.6 µs apart are labelled video (drone) and controller. Which
+  of the two is which was inferred with both ends on, not checked with only one
+  on: see "Reliability" below.
 
 Levels are in dBFS (full scale = an sc16 sample of magnitude 32768), not
 calibrated in dBm. SNR is over the whole sampled band (15.36 MHz for the 10
@@ -276,9 +279,9 @@ the template as received depends on where the video sits relative to the LO.
 Hence learning on site (`field.py zc`, the page's "Apprendre le ZC"), and the
 re-centring of the template for each LO.
 
-On the flight capture, the learned 1-bit template still found 29 to 37 of 51
-bursts with 30 to 35 dB of white noise added (40 of 51 without), so per burst
-it reaches about the same level as the 1 s CP fold, and it gives the time of
+On the flight capture, the learned 1-bit template found 40 of 51 bursts as
+captured, 37 with 25 dB of white noise added, 30 with 30 dB, 29 with 35 dB and
+5 with 40 dB (the rest start with another sequence), and it gives the time of
 each burst to the sample.
 
 `zc_monitor.v` (registers 128-136) is the FPGA side: 1024 taps, signs only
@@ -288,6 +291,53 @@ Checked against the bit-exact model (`sw/dsp_models/zcdet_model.py`,
 a stretch of the flight capture on the 1024-tap core), and on the radio: no
 event in 10 s of noise at the default threshold, FIFO, holdoff and device
 times as specified, throughput unchanged.
+
+The count itself, on the radio (2026-11-24): random template, ambient noise,
+events from the registers against the same correlation computed on the streamed
+samples: 32 of 32 (gain 40) and 24 of 24 (gain 65) identical, same sample and
+same mag2, none missing and none extra. This needs the DDC's frequency shift
+forced to 0 (manual `dsp_freq`): UHD otherwise leaves -0.894 Hz, which rotates
+the streamed samples with respect to the tap the correlator reads (constant
+delay of 51 samples between the two).
+
+## Reliability of a detection
+
+* The number of symbol peaks grouped into a detection proves nothing: one
+  outlier entry gives 7 "symbols" in the flight form and 12 in the ground form
+  through the fold alone (an earlier version of this page took 5 or more as
+  proof; that was wrong).
+* **solide** = at least twice the threshold, and still over the threshold
+  without its strongest symbol. Anything else is **douteux** and not counted.
+* One solid dwell is not proof either. Near home, two dwells in six with no
+  strong burst on the channel still gave 2.1 and 2.2 times the threshold.
+  `field.py watch` and `attn` also ask for **the same carrier offset** (within
+  500 Hz, modulo the subcarrier spacing) in at least half of the dwells, 2 or
+  more: CONFIRMÉ / non confirmé.
+
+Replayed on the logged dwells (offsets and ratios only: `rho_loo` did not exist
+in the older logs):
+
+| Session | Form | Solid (>= 2 x) | Same offset | Verdict |
+|---|---|---|---|---|
+| 20 Nov 2467.5 MHz | ground | 5/8 | 5 | confirmed |
+| 21 Nov 2465.5 MHz, free and 0/10/20 dB steps | flight | 3/3, 8/8, 4/4, 4/4, 4/4 | all | confirmed |
+| 21 Nov 30 dB step | flight | 1/4 | 1 | not confirmed |
+| 22 Nov 2465.5 MHz | ground | 8/8 | 8 | confirmed |
+| 24 Nov 2467.5 MHz, basement | flight | 8/8 | 8 | confirmed |
+| 24 Nov 15:41, 2437.5 MHz | ground | 2/6 | 1 | not confirmed |
+| 24 Nov 15:56, 2437.5, 2434.5, 2467.5 MHz | both | 0/24 each | - | nothing |
+
+The last line is the cleanest no-drone reference so far (drone off according to
+its operator; the state of the RC 2 at that time is not known). On
+2026-11-24 at 15:36, 2437.5 MHz gave 20 of 20 dwells at -1.05 kHz with the
+2007.6 µs pair while the operator reports the drone off and the RC 2 left on.
+If that holds, the RC 2 alone emits the pair, and a ground-form detection does
+not show that a drone is on. To be checked with only the RC 2 on.
+
+The gain: nominal floor minus gain fell from -101.4 (gain 40) to -103.3 (50),
+-106.2 (60) and -107.6 dB (76) at 2477.5 MHz (antenna, ambient signals), so gain
+60 is about 4-5 dB more sensitive than 40 on a quiet channel; watch the ADC
+peak near the drone.
 
 ## Results on the RF loop
 

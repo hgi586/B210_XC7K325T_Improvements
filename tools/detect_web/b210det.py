@@ -242,9 +242,20 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
         snr_e = 10 * math.log10(excess) if excess > 1e-3 else None
         snr = snr_e if snr_e is not None and (snr_e > 3.0 or snr_rho is None) else snr_rho
         sig_dbfs = noise_dbfs + snr if snr is not None else None
+        # solid: at least twice the threshold (interference breaks the CFAR's
+        # noise model: unexplained hits at 1.0-1.5 x were seen at home) and
+        # still over the threshold without its strongest symbol. One
+        # outlier entry (an interference burst) passes the folded threshold
+        # and, through the fold alone, even shows K spikes a symbol apart
+        # ("comb" proves nothing), but it does not survive this.
+        ks = (idx + np.arange(k) * int(round(sym))) % prof.shape[0]
+        ck = prof[ks, 0] + 1j * prof[ks, 1] - c0
+        keep = np.arange(k) != int(np.argmax((ck * np.exp(-1j * np.angle(ck.sum()))).real))
+        rho_loo = float(abs(ck[keep].sum()) / max(prof[ks, 2][keep].sum() / 2, 1.0))
         # phase of C: carrier offset modulo the subcarrier spacing
         cfo = -float(np.angle(c[idx])) * rate / (2 * math.pi * n)
         dets.append(dict(index=int(idx), rho=r, over=r / thr if thr > 0 else 0.0, comb=int(comb),
+                         rho_loo=rho_loo, solid=bool(rho_loo > thr and r >= 2.0 * thr),
                          pos_us=idx * step / rate * 1e6, start_us=start, snr_db=snr,
                          snr_rho_db=snr_rho, snr_e_db=snr_e, sig_dbfs=sig_dbfs, cfo_hz=cfo))
     # label the DJI pair: controller burst 2007.6 us after the video burst

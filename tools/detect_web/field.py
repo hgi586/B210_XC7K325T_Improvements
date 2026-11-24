@@ -7,10 +7,14 @@ for a laptop on battery). Same driver as the page (b210det.py).
         noise per channel of the band, drone off: floor (median over 0.5 s),
         mean power and the share of time with bursts 10 dB over the floor
     field.py watch --fpga IMG --freq MHZ [--dwells 10] [--delay S] [--label TEXT]
-        repeated dwells on one frequency, one line per dwell and per form
-        ([vol] 15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both) ("sym": symbol
-        peaks grouped into the detection; 1-2 near the threshold is noise,
-        a real burst gives 5 or more)
+        repeated dwells on one frequency, one line per dwell and per form ([vol]
+        15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both). "douteux"
+        (under twice the threshold, or does not survive without its strongest
+        symbol) is not counted. The verdict at the end also asks the same
+        carrier offset (within 500 Hz) in at least half of the dwells, 2 or
+        more: one transmitter repeats it, interference does not
+    field.py sweep --fpga IMG [--band 2.4] [--preset o4_vol]
+        one pass over the band, one dwell per frequency and form
     field.py zc    --fpga IMG --freq MHZ
         drone flying: learn the Zadoff-Chu of its bursts from 60 ms of streamed
         samples and save it (--zc-file); watch and attn then load it into the
@@ -103,11 +107,25 @@ def countdown(seconds):
 TAGS = {"o4_vol": "vol", "o4_10": "sol"}
 
 
+def same_cfo(dwells, spacing_hz, tol=500.0):
+    """dwells: one list of carrier offsets (Hz, modulo the spacing) per dwell;
+    returns (most dwells sharing one offset within tol, that offset)"""
+    best = (0, 0.0)
+    for c in {x for d in dwells for x in d}:
+        k = sum(any(abs((x - c + spacing_hz / 2) % spacing_hz - spacing_hz / 2) < tol for x in d) for d in dwells)
+        best = max(best, (k, c))
+    return best
+
+
+def confirmed(k, n):
+    return k >= max(2, math.ceil(n / 2))
+
+
 def measure(r, a, n, label, attn, log):
     """n dwells on a.freq, each with every numerology of a.preset (in flight
     and on the ground for o4_both); returns ({preset: detections}, n)"""
     names = b210det.members(a.preset)
-    hits = {name: 0 for name in names}
+    hits = {name: [] for name in names}              # per dwell: CFOs of the solid detections
     for i in range(n):
         for name in names:
             p = b210det.PRESETS[name]
@@ -122,19 +140,21 @@ def measure(r, a, n, label, attn, log):
             res.update(kind="dwell", label=label, attn_db=attn, preset=name)
             log(res)
             v = [d for d in res["detections"] if d.get("role", "").startswith("video")] or res["detections"]
+            v.sort(key=lambda q: (not q["solid"], -q["over"]))
             d = v[0] if v else None
             warn = " ADC SATURÉ" if res["adc_peak_dbfs"] > -1 else ""
             t = time.strftime("%H:%M:%S", time.localtime(res["time"]))
             tag = f"[{TAGS.get(name, name)}]"
             if d:
-                hits[name] += 1
+                if d["solid"]:
+                    hits[name].append([q["cfo_hz"] for q in res["detections"] if q["solid"]])
                 ground = abs(p["rate"] / p["n"] - 30e3) < 1
                 # SNR and clock error from the profile only in the ground mode
                 # (short bursts leave noise-only positions, centre on the raster);
                 # in flight compare the mean power with the floor
                 ppm = f"ppm estimé {ppm_from_cfo(d['cfo_hz'], a.freq * 1e6, a.ppm):+.2f}" if ground else ""
                 snr = ("SNR   -   " if d["snr_db"] is None else f"SNR {d['snr_db']:5.1f} dB") if ground else ""
-                print(f"  {t} {tag:5s} DÉTECTÉ  {d['over']:6.1f} x seuil  {d['comb']:2d} sym  {snr}  rho {d['rho']:.3f}  "
+                print(f"  {t} {tag:5s} {'DÉTECTÉ ' if d['solid'] else 'douteux '} {d['over']:6.1f} x seuil  {snr}  rho {d['rho']:.3f}  "
                       f"{d.get('role', '') or '':13s} {ppm}  puissance moy {res['mean_dbfs']:6.1f} "
                       f"ADC {res['adc_peak_dbfs']:5.1f}{zc_txt}{warn}", flush=True)
             else:
@@ -177,12 +197,19 @@ def load_zc(r, a):
 
 
 def hits_text(hits, n):
-    return ", ".join(f"{TAGS.get(k, k)} {h}/{n}" for k, h in hits.items())
+    out = []
+    for name, h in hits.items():
+        p = b210det.PRESETS[name]
+        k, c = same_cfo(h, p["rate"] / p["n"])
+        out.append(f"{TAGS.get(name, name)} {len(h)}/{n}"
+                   + (f" (même écart de fréquence dans {k}/{n} : {c/1e3:+.1f} kHz -> "
+                      + ("CONFIRMÉ)" if confirmed(k, n) else "non confirmé)") if h else ""))
+    return ", ".join(out)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["scan", "watch", "attn", "zc"])
+    ap.add_argument("cmd", choices=["scan", "watch", "attn", "zc", "sweep"])
     ap.add_argument("--fpga")
     ap.add_argument("--fake", action="store_true", help="no radio: synthetic results (fake_radio.py)")
     ap.add_argument("--port", default="RX1", choices=list(b210det.PORTS))
@@ -201,7 +228,7 @@ def main():
     ap.add_argument("--log", default="/media/ubuntu/capture/field_log.jsonl")
     ap.add_argument("--zc-file", help="learned Zadoff-Chu (default: zc_template.npz next to --log)")
     a = ap.parse_args()
-    if a.cmd != "scan" and a.freq is None:
+    if a.cmd not in ("scan", "sweep") and a.freq is None:
         ap.error("--freq is needed")
     if not a.fake and not a.fpga:
         ap.error("--fpga is needed (or --fake)")
@@ -224,6 +251,17 @@ def main():
         else:
             r.setup(b210det.PRESETS[b210det.members(a.preset)[0]], a.port, a.gain)
             load_zc(r, a)
+            if a.cmd == "sweep":
+                p = b210det.PRESETS[b210det.members(a.preset)[0]]
+                found = []
+                for f in b210det.band_centres(a.band, p["spacing_mhz"], p["occupied_mhz"]):
+                    a.freq = f
+                    print(f"{f:.1f} MHz", flush=True)
+                    h, _ = measure(r, a, 1, a.label or "balayage", None, log)
+                    found += [f"{f:.1f} ({TAGS.get(k, k)})" for k, v in h.items() if v]
+                print("Balayage terminé. Détections solides : " + (", ".join(found) or "aucune"), flush=True)
+                sys.stdout.flush()
+                os._exit(0)
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
                   f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm", flush=True)

@@ -76,8 +76,9 @@ detect_monitor:
 
 # Zadoff-Chu correlator vs. its bit-exact model (slow under Icarus: about 10 min)
 zc_monitor:
-	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/zc_monitor.v
-	python3 zc_monitor.py build/$@.vvp build | tee build/$@.log
+	iverilog -g2012 -DTAPS_LOG2=6 -o build/$@_64.vvp $@_tb.v $(TOP)/zc_monitor.v
+	iverilog -g2012 -DTAPS_LOG2=10 -o build/$@_1024.vvp $@_tb.v $(TOP)/zc_monitor.v
+	python3 -u zc_monitor.py build/$@_64.vvp build/$@_1024.vvp build | tee build/$@.log
 	@grep -q '^PASS$$' build/$@.log
 
 # AD9361 word order (R1/T1 = radio 1) and the RX hand-off to radio_clk, one and

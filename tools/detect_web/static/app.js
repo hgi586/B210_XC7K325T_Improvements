@@ -205,8 +205,8 @@ function drawOverview() {
   for (const r of state ? state.results : []) {
     const v = r.detections.length ? r.detections[0].over : r.rho_median / r.threshold;
     const b = byFreq.get(r.freq);
-    if (!b || v > b.v) byFreq.set(r.freq, { r, v, hit: (b && b.hit) || r.detections.length > 0 });
-    else if (r.detections.length) b.hit = true;
+    if (!b || v > b.v) byFreq.set(r.freq, { r, v, hit: (b && b.hit) || r.detections.some((q) => q.solid) });
+    else if (r.detections.some((q) => q.solid)) b.hit = true;
   }
   const res = [...byFreq.values()].map((b) => Object.assign({}, b.r, { _v: b.v, _hit: b.hit }));
   overviewBars = [];
@@ -324,9 +324,10 @@ function drawTables() {
       rows.set(id, tr);
     }
     const d = r.detections[0];
-    tr.className = d ? "hit" : "";
+    tr.className = d && d.solid ? "hit" : "";
     if (cur !== null && Math.abs(cur - r.freq) < 1) tr.classList.add("current");
     let what = d ? (r.detections.length > 1 ? `${r.detections.length} rafales` : (ROLES[d.role] || "oui")) : "—";
+    if (d && !r.detections.some((q) => q.solid)) what = "douteuse";
     if (r.zc) what += ` · ZC ${r.zc.count}`;
     const gr = ground(r.preset);
     const vals = [mhz(r.freq), modeName(r.preset), what, d ? fmt(d.rho, 3) : fmt(r.rho_median, 3), d ? fmt(d.over, 1) : "—",
@@ -344,7 +345,7 @@ function drawTables() {
     const gr = ground(e.preset);
     tr.append(cell(clock(e.time)), cell(mhz(e.freq)), cell(modeName(e.preset)), cell(ROLES[e.role] || "—"), cell(fmt(e.rho, 3)),
       cell(fmt(e.over, 1)), cell(gr ? fmt(e.snr_db) : "—"), cell(gr ? fmt(e.sig_dbfs) : "—"), cell(fmt(e.start_us, 1)),
-      cell(String(e.comb)), cell(e.port));
+      cell(e.solid ? "solide" : "douteuse"), cell(e.port));
     eb.append(tr);
   }
 }
