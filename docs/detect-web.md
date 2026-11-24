@@ -327,12 +327,29 @@ in the older logs):
 | 24 Nov 15:41, 2437.5 MHz | ground | 2/6 | 1 | not confirmed |
 | 24 Nov 15:56, 2437.5, 2434.5, 2467.5 MHz | both | 0/24 each | - | nothing |
 
-The last line is the cleanest no-drone reference so far (drone off according to
-its operator; the state of the RC 2 at that time is not known). On
-2026-11-24 at 15:36, 2437.5 MHz gave 20 of 20 dwells at -1.05 kHz with the
-2007.6 µs pair while the operator reports the drone off and the RC 2 left on.
-If that holds, the RC 2 alone emits the pair, and a ground-form detection does
-not show that a drone is on. To be checked with only the RC 2 on.
+Switch-off test (2026-11-24 16:31, 2467.5 MHz, ground form, drone and RC 2
+linked, motors off; the drone is then switched off with the RC 2 left on):
+
+* linked: one steady burst per frame, 13 to 73 x the threshold, carrier offset
+  +9.33 to +9.41 kHz in 36 of 37 dwells (the missing one, 16:32:24, had strong
+  interference, mean power -44 dBFS), level -55 to -48 dBFS;
+* in 5 of those dwells a second, stronger burst (-44 to -36 dBFS) whose offset
+  changes; in all but one (16:33:07, not solid) it is at the 2007.6 µs spacing
+  from the steady one;
+* at 16:33:39 the steady burst is gone while the stronger one is still there
+  (one dwell); from 16:33:43 nothing is left at 2467.5 MHz apart from one weak
+  2.3 x hit, and the 2.4 and 5.8 GHz sweeps count no detection.
+
+So the steady burst is the drone's, the stronger intermittent one is the RC
+2's, the labels "video (drone)" and "controller" hold (one switch-off), and
+**within seconds of the drone going off, the steady burst goes**. The RC 2
+alone, before any link or after the drone is off, gave no confirmed DJI
+detection (4 minutes before, 3 minutes after; a fast hop or a channel not
+listened to would be missed).
+
+The 20 of 20 dwells at 15:36, 2437.5 MHz, steady at -1.05 kHz, therefore point
+to a drone that was on at that time (same steady behaviour, not the RC's
+intermittent one); another DJI drone nearby is not excluded.
 
 The gain: nominal floor minus gain fell from -101.4 (gain 40) to -103.3 (50),
 -106.2 (60) and -107.6 dB (76) at 2477.5 MHz (antenna, ambient signals), so gain
