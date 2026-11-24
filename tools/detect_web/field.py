@@ -156,14 +156,15 @@ def learn_zc(r, a, log):
         return
     np.savez(a.zc_file, template=z["template"], freq=z["freq"], rate=z["rate"], time=z["time"],
              groups=np.array(z["groups"]), coherence=z["coherence"])
-    log(dict(kind="zc_learn", time=z["time"], freq=z["freq"], port=a.port, gain=r.gain, groups=z["groups"],
-             chosen=z["chosen"], bursts=z["bursts"], zc_bursts=z["zc_bursts"], coherence=z["coherence"]))
     print(f"ZC appris à {a.freq:.1f} MHz : {z['bursts']} rafales, {z['zc_bursts']} avec un ZC, séquences {z['groups']} "
           f"(gardée : {z['chosen']}), cohérence {z['coherence']:.2f} -> {a.zc_file}", flush=True)
     # check: the correlator on 1 s with the new template
     r.zc_program(a.freq * 1e6)
     time.sleep(1.0)
     q = r.zc_read(0)
+    log(dict(kind="zc_learn", time=z["time"], freq=z["freq"], port=a.port, gain=r.gain, groups=z["groups"],
+             chosen=z["chosen"], bursts=z["bursts"], zc_bursts=z["zc_bursts"], coherence=z["coherence"],
+             check_count=q["count"], check_max=q["max_level"]))
     print(f"Vérification : {q['count']} événements ZC en 1 s, max {q['max_level']:.2f} (1 = parfait)", flush=True)
 
 
