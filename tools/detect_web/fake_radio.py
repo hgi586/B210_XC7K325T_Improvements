@@ -52,7 +52,7 @@ class FakeRadio:
         dets = []
         if near and random.random() < 0.5:
             dets.append(dict(index=100, rho=0.96 if flight else 0.4, over=20.0 if flight else 6.0,
-                             comb=7 if flight else 20, rho_loo=0.9, solid=True, pos_us=26.0, start_us=120.0,
+                             comb=7 if flight else 20, rho_loo=0.9, solid=True, over_global=20.0 if flight else 6.0, pos_us=26.0, start_us=120.0,
                              snr_db=14.5 if flight else -1.5, snr_rho_db=None, snr_e_db=None,
                              sig_dbfs=-45.0, cfo_hz=-1.0e3))
         res = dict(freq=freq, actual=freq, time=time.time(), port=self.port, gain=self.gain, frames=frames,
@@ -61,5 +61,6 @@ class FakeRadio:
                    rho_median=0.002, noise_dbfs=-62.0, mean_dbfs=-45.0 if dets else -62.0,
                    rho_stationary=0.01, detections=dets,
                    plot=[0.002 + (0.9 if dets and k == 20 else 0.0) for k in range(600)],
+                   plot_thr=[0.004 if flight else 0.01] * 600,
                    plot_us=p["frame_s"] * 1e6)
         return res, None

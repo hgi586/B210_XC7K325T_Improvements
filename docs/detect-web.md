@@ -47,8 +47,9 @@ field.py attn  --fpga IMG --port RX1 --freq 2477.5 --steps 0,10,20,30,39 --dwell
 
 `scan` reads pwrdet (1 ms average) for 0.5 s per channel: the floor (median),
 the mean power and the share of time 10 dB over the floor. `watch` prints one
-line per dwell: peak over threshold, "DÉTECTÉ" or "douteux" (under twice the
-threshold, or does not survive without its strongest symbol; not counted), rho and the mean power of
+line per dwell: peak over threshold, "DÉTECTÉ" or "douteux" (under 1.25
+times the thresholds, or does not survive without its strongest symbol; not
+counted), rho and the mean power of
 the run; in the ground mode also the SNR and the clock error estimated from the
 carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
 step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
@@ -136,7 +137,8 @@ Display:
 
 * **Vue d'ensemble**: per frequency, the best peak over its threshold (log
   scale; red = detection). Click a bar to watch that frequency.
-* **Dernier arrêt**: the folded rho along one frame and the threshold, with
+* **Dernière mesure**: the folded rho along one frame and the threshold (per
+  position: the higher of the global and the local one), with
   the dwell's noise level, ADC peak and timings. Warnings for ADC overload,
   profile saturation and unreadable entries.
 * **Observations**: the latest dwell at each frequency: detection, rho, peak
@@ -306,15 +308,40 @@ delay of 51 samples between the two).
   outlier entry gives 7 "symbols" in the flight form and 12 in the ground form
   through the fold alone (an earlier version of this page took 5 or more as
   proof; that was wrong).
-* **solide** = at least twice the threshold, and still over the threshold
-  without its strongest symbol. Anything else is **douteux** and not counted.
-* One solid dwell is not proof either. Near home, two dwells in six with no
-  strong burst on the channel still gave 2.1 and 2.2 times the threshold.
-  `field.py watch` and `attn` also ask for **the same carrier offset** (within
-  500 Hz, modulo the subcarrier spacing) in at least half of the dwells, 2 or
-  more: CONFIRMÉ / non confirmé.
+* **Two thresholds, both must be passed** (`analyse()`). The global one takes
+  one noise level for the whole frame (25th percentile of rho). The local one
+  (`local_threshold()`) takes the mean of rho² over the neighbours within 3
+  symbols, leaving out 2 L around the position and around each whole number of
+  symbols. Interference that stands out where it falls raises its own
+  neighbours, so it also raises its own threshold.
+* **solide** = at least 1.25 times both thresholds (`SOLID`), and still over
+  the global one without its strongest symbol. Anything else is **douteux** and
+  not counted.
+* `field.py watch` and `attn` also print whether the solid detections share
+  one carrier offset (within 500 Hz, modulo the subcarrier spacing) in at least
+  half of the dwells, 2 or more: CONFIRMÉ / non confirmé. With the earlier
+  criterion (global threshold only, 2 x) this test let a steady interferer
+  through: 2429.5 MHz, 7 of 10 dwells with one offset, drone and RC 2 off. It
+  does not prove a drone on its own.
 
-Replayed on the logged dwells (offsets and ratios only: `rho_loo` did not exist
+False alarms, drone and RC 2 off (2026-11-24 16:52-17:41, 55 channels of the
+2.4, 5.2 and 5.8 GHz bands, 10 passes in random order, 1 s per form, gain 40,
+pfa 1e-6, RX1): dwells with at least one detection.
+
+| Form, band | Dwells | Global >= 1 x | Global >= 2 x | Both >= 1 x | Both >= 1.25 x |
+|---|---|---|---|---|---|
+| ground, 2.4 GHz | 160 | 83 | 16 | 5 | 0 |
+| ground, 5.2 and 5.8 GHz | 390 | 3 | 0 | 1 | 0 |
+| flight, 2.4 GHz | 160 | 3 | 0 | 1 | 0 |
+| flight, 5.2 and 5.8 GHz | 390 | 5 | 0 | 2 | 0 |
+
+The 1.25 was chosen after seeing this run's maximum (1.22), so its zeros are
+not an independent estimate; a second run with the criterion fixed beforehand
+is the one to read (below). Real drone captures with white noise added keep
+their sensitivity (ground 22 Nov, flight 21 and 24 Nov: still detected at the
+same noise level, +20 dB over the mean power).
+
+Replayed on the logged dwells, earlier criterion (global, 2 x; offsets and ratios only: `rho_loo` did not exist
 in the older logs):
 
 | Session | Form | Solid (>= 2 x) | Same offset | Verdict |

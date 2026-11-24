@@ -8,9 +8,10 @@ for a laptop on battery). Same driver as the page (b210det.py).
         mean power and the share of time with bursts 10 dB over the floor
     field.py watch --fpga IMG --freq MHZ [--dwells 10] [--delay S] [--label TEXT]
         repeated dwells on one frequency, one line per dwell and per form ([vol]
-        15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both). "douteux"
-        (under twice the threshold, or does not survive without its strongest
-        symbol) is not counted. The verdict at the end also asks the same
+        15 kHz in flight, [sol] 30 kHz on the ground: --preset o4_both). A
+        detection must pass two thresholds, one for the whole frame and one
+        from its neighbours (local CFAR). "douteux" (under 1.25 times them, or
+        does not survive without its strongest symbol) is not counted. The verdict at the end also asks the same
         carrier offset (within 500 Hz) in at least half of the dwells, 2 or
         more: one transmitter repeats it, interference does not
     field.py sweep --fpga IMG [--band 2.4] [--preset o4_vol]
@@ -269,7 +270,8 @@ def main():
                 countdown(a.delay)
             if a.cmd == "watch":
                 h, n = measure(r, a, a.dwells, a.label, None, log)
-                print(f"Détections : {hits_text(h, n)} arrêts", flush=True)
+                print(f"Détections : {hits_text(h, n)} mesures d'une seconde" if a.seconds == 1 else
+                      f"Détections : {hits_text(h, n)} mesures de {a.seconds:g} s", flush=True)
             else:
                 summary = []
                 sugg = [float(x) for x in a.steps.split(",") if x.strip()]

@@ -159,6 +159,27 @@ def cfar_threshold(rho, pfa):
     return s * np.sqrt(-2.0 * np.log(pfa))
 
 
+SOLID = 1.25                        # least ratio to the thresholds for a detection to count
+
+
+def local_threshold(rho, pfa, sym_entries, l_entries, span=3):
+    """threshold per position: the mean of rho^2 over the neighbours within
+    `span` symbols, leaving out everything within 2 L of the position or of
+    a whole number of symbols from it (the comb a burst leaves). Interference
+    that stands out where it falls raises its own neighbours, hence its own
+    threshold; a burst peak is narrower than 2 L and leaves them alone. rho
+    is Rayleigh in noise: P(rho^2 > t) = exp(-t / mean)."""
+    n, g = rho.size, 2 * l_entries
+    off = np.array([(m * sym_entries + d) % n for m in range(-span, span + 1) for d in range(g, sym_entries - g)])
+    off = np.unique(off)
+    near = np.array([_circ(o, (m * sym_entries) % n, n) for o in off for m in range(-span, span + 1)]).reshape(off.size, -1)
+    off = off[near.min(1) >= g]
+    ker = np.zeros(n)
+    ker[off] = 1.0
+    p = np.fft.ifft(np.fft.fft(rho * rho) * np.conj(np.fft.fft(ker))).real / max(off.size, 1)
+    return np.sqrt(np.maximum(p, 1e-30) * np.log(1.0 / pfa))
+
+
 def _circ(a, b, n):
     d = abs(a - b)
     return min(d, n - d)
@@ -208,7 +229,11 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     e_med_raw = float(np.median(prof[:, 2])) or 1.0
     c, e = folded(prof, int(round(sym)), k, c0)
     rho = np.where(e > 0, np.abs(c) / np.where(e > 0, e / 2, 1), 0.0)
+    # two thresholds, both must be passed: one level for the whole frame, and
+    # one per position from its neighbours (interference, see local_threshold)
     thr = cfar_threshold(rho, pfa)
+    thr_pos = np.maximum(thr, local_threshold(rho, pfa, int(round(sym)), int(round(l / step))))
+    ratio = rho / thr_pos
     tol = 1.5e-6 * rate / step
     # mean power per sample (sc16^2) of an entry: E = sum over L of
     # |y[n]|^2 + |y[n + N]|^2 (hence rho = |C| / (E / 2)), rounded and
@@ -226,7 +251,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     # (the DJI controller burst is 492 us or more from the video, outside)
     mask_us = k * (n + l) / rate * 1e6 + 10.0
     dets = []
-    for idx, comb in find_detections(rho, thr, sym, k, tol):
+    for idx, comb in find_detections(ratio, 1.0, sym, k, tol):
         start = ((idx * step - (n + l - 1)) / rate * 1e6) % frame_us
         if any(min(abs(start - d["start_us"]), frame_us - abs(start - d["start_us"])) < mask_us for d in dets):
             continue
@@ -242,9 +267,9 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
         snr_e = 10 * math.log10(excess) if excess > 1e-3 else None
         snr = snr_e if snr_e is not None and (snr_e > 3.0 or snr_rho is None) else snr_rho
         sig_dbfs = noise_dbfs + snr if snr is not None else None
-        # solid: at least twice the threshold (interference breaks the CFAR's
-        # noise model: unexplained hits at 1.0-1.5 x were seen at home) and
-        # still over the threshold without its strongest symbol. One
+        # solid: at least SOLID x the thresholds (margin set on a no-drone run,
+        # docs/detect-web.md) and still over the global one without its
+        # strongest symbol. One
         # outlier entry (an interference burst) passes the folded threshold
         # and, through the fold alone, even shows K spikes a symbol apart
         # ("comb" proves nothing), but it does not survive this.
@@ -254,8 +279,8 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
         rho_loo = float(abs(ck[keep].sum()) / max(prof[ks, 2][keep].sum() / 2, 1.0))
         # phase of C: carrier offset modulo the subcarrier spacing
         cfo = -float(np.angle(c[idx])) * rate / (2 * math.pi * n)
-        dets.append(dict(index=int(idx), rho=r, over=r / thr if thr > 0 else 0.0, comb=int(comb),
-                         rho_loo=rho_loo, solid=bool(rho_loo > thr and r >= 2.0 * thr),
+        dets.append(dict(index=int(idx), rho=r, over=float(ratio[idx]), over_global=float(r / thr) if thr > 0 else 0.0, comb=int(comb),
+                         rho_loo=rho_loo, solid=bool(rho_loo > thr and ratio[idx] >= SOLID),
                          pos_us=idx * step / rate * 1e6, start_us=start, snr_db=snr,
                          snr_rho_db=snr_rho, snr_e_db=snr_e, sig_dbfs=sig_dbfs, cfo_hz=cfo))
     # label the DJI pair: controller burst 2007.6 us after the video burst
@@ -270,6 +295,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     nb = 600
     edges = np.linspace(0, rho.size, nb + 1).astype(int)
     plot = [float(rho[edges[i]:edges[i + 1]].max()) for i in range(nb)]
+    plot_thr = [float(thr_pos[edges[i] + int(np.argmax(ratio[edges[i]:edges[i + 1]]))]) for i in range(nb)]
     # mean power over the whole run (signal + noise): with the 0.5 ms slot
     # fold a drone in flight fills every position two thirds of the time, so
     # the profile has no noise-only part; compare this with the noise floor
@@ -277,7 +303,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     mean_dbfs = 10 * math.log10(max(float(prof[:, 2].mean()) * scale, 1e-3) / fs2)
     return dict(threshold=float(thr), rho_median=float(np.median(rho)), noise_dbfs=noise_dbfs, mean_dbfs=mean_dbfs,
                 rho_stationary=abs(c0) / (e_med_raw / 2),
-                detections=dets, plot=plot, plot_us=p["frame_s"] * 1e6)
+                detections=dets, plot=plot, plot_thr=plot_thr, plot_us=p["frame_s"] * 1e6)
 
 
 # --- the radio ---------------------------------------------------------------
