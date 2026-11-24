@@ -225,12 +225,12 @@ def main():
             load_zc(r, a)
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
-                  f"{a.seconds:g} s par mode, {a.ppm} ppm", flush=True)
+                  f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm", flush=True)
             if a.delay:
                 countdown(a.delay)
             if a.cmd == "watch":
                 h, n = measure(r, a, a.dwells, a.label, None, log)
-                print(f"Détections : {hits_text(h, n)} paliers", flush=True)
+                print(f"Détections : {hits_text(h, n)} arrêts", flush=True)
             else:
                 summary = []
                 sugg = [float(x) for x in a.steps.split(",") if x.strip()]

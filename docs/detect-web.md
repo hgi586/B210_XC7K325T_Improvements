@@ -135,7 +135,7 @@ Display:
 
 * **Vue d'ensemble**: per frequency, the best peak over its threshold (log
   scale; red = detection). Click a bar to watch that frequency.
-* **Dernier palier**: the folded rho along one frame and the threshold, with
+* **Dernier arrêt**: the folded rho along one frame and the threshold, with
   the dwell's noise level, ADC peak and timings. Warnings for ADC overload,
   profile saturation and unreadable entries.
 * **Observations**: the latest dwell at each frequency: detection, rho, peak

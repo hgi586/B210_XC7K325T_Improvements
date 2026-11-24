@@ -83,9 +83,10 @@ function presetInfo() {
   const n = countFreqs();
   const read = names.reduce((acc, k) => acc + presets[k].frame_s * presets[k].rate / presets[k].step / READ_RATE, 0);
   const per = names.length * (t + 0.1) + read;
-  $("frames-info").textContent = `Acquisition ${t < 1 ? (t * 1e3).toFixed(0) + " ms" : t.toFixed(2) + " s"}` +
+  $("frames-info").textContent = `Durée d'intégration ${t < 1 ? (t * 1e3).toFixed(0) + " ms" : t.toFixed(2) + " s"}` +
     (names.length > 1 ? ` par mode (${names.length} modes)` : "") +
-    ` + lecture ${read.toFixed(1)} s par fréquence` + (n ? ` ; balayage de ${n} fréquences ≈ ${fmtDur(n * per)}` : "");
+    ` + lecture ${read.toFixed(1)} s : temps d'arrêt ≈ ${per.toFixed(1)} s par fréquence` +
+    (n ? ` ; balayage de ${n} fréquences ≈ ${fmtDur(n * per)}` : "");
 }
 
 function fmtDur(s) { return s < 90 ? `${s.toFixed(0)} s` : `${(s / 60).toFixed(1)} min`; }
@@ -135,7 +136,7 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await apply();
-    msg(state && state.mode !== "idle" ? "Réglages appliqués : le palier en cours reprend avec eux."
+    msg(state && state.mode !== "idle" ? "Réglages appliqués : l'arrêt en cours reprend avec eux."
                                        : "Réglages appliqués (pris en compte au démarrage).", "ok");
     poll();
   } catch (err) { msg("Refusé : " + err.message, "err"); }
@@ -211,7 +212,7 @@ function drawOverview() {
   overviewBars = [];
   const L = 40, R = 8, T = 8, B = 26;
   g.strokeStyle = css("--line"); g.fillStyle = css("--muted");
-  if (!res.length) { g.fillText("Aucun palier encore.", L, h / 2); return; }
+  if (!res.length) { g.fillText("Aucun arrêt encore.", L, h / 2); return; }
   // y: best peak / threshold, log scale 0.3 .. max
   const best = res.map((r) => r._v);
   const ymax = Math.max(3, ...best.map((v) => v || 0)) * 1.2, ymin = 0.3;
@@ -262,7 +263,7 @@ function drawProfile() {
   const last = state && state.last;
   const L = 40, R = 8, T = 8, B = 22;
   g.fillStyle = css("--muted");
-  if (!last) { g.fillText("Aucun palier encore.", L, h / 2); $("last-title").textContent = ""; $("last-info").textContent = ""; return; }
+  if (!last) { g.fillText("Aucun arrêt encore.", L, h / 2); $("last-title").textContent = ""; $("last-info").textContent = ""; return; }
   const p = last.plot, thr = last.threshold;
   const ymax = Math.max(thr * 1.5, ...p) * 1.1;
   const y = (v) => T + (h - T - B) * (1 - v / ymax);
@@ -286,7 +287,8 @@ function drawProfile() {
   if (last.bad_entries) warn.push(`${last.bad_entries} entrées illisibles`);
   $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long d'une trame ; ` +
     `${last.frames} trames, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
-    `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; acquisition ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s` +
+    `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; intégration ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s, ` +
+    `temps d'arrêt ${fmt(last.run_s + last.read_s, 2)} s` +
     (warn.length ? ` — <span class="warn">${warn.join(", ")}</span>` : "");
 }
 
@@ -365,10 +367,10 @@ function drawStatus() {
     const c = state.current;
     const el = state.now - c.since;
     const m = c.preset ? `, ${modeName(c.preset)}` : "";
-    text = state.mode === "dwell" ? `Surveillance de ${mhz(c.freq)} MHz${m} (${el.toFixed(1)} s dans ce palier)`
-      : `Balayage : ${mhz(c.freq)} MHz${m}, ${c.index + 1} / ${c.count} (tour ${state.sweeps + 1}), ${el.toFixed(1)} s dans ce palier`;
+    text = state.mode === "dwell" ? `Surveillance de ${mhz(c.freq)} MHz${m} (${el.toFixed(1)} s dans cet arrêt)`
+      : `Balayage : ${mhz(c.freq)} MHz${m}, ${c.index + 1} / ${c.count} (tour ${state.sweeps + 1}), ${el.toFixed(1)} s dans cet arrêt`;
     pct = state.mode === "dwell" ? 100 : 100 * (c.index + 0.5) / c.count;
-  } else if (state.dwells) text = `Arrêté ; ${state.dwells} palier(s) faits.`;
+  } else if (state.dwells) text = `Arrêté ; ${state.dwells} arrêt(s) de mesure faits.`;
   $("progress").textContent = text;
   $("progress-bar").style.width = pct + "%";
 }
