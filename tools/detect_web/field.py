@@ -124,14 +124,16 @@ def confirmed(k, n):
 
 def measure(r, a, n, label, attn, log):
     """n dwells on a.freq, each with every numerology of a.preset (in flight
-    and on the ground for o4_both); returns ({preset: detections}, n)"""
+    and on the ground for o4_both) and, with --ab, the normalizer off and on
+    (order swapped every dwell); returns ({(preset, norm): detections}, n)"""
     names = b210det.members(a.preset)
-    hits = {name: [] for name in names}              # per dwell: CFOs of the solid detections
+    norms = (False, True) if a.ab else (a.norm,)
+    hits = {(name, nm): [] for name in names for nm in norms}     # per dwell: CFOs of the solid detections
     for i in range(n):
-        for name in names:
+        for name, norm in [(name, nm) for name in names for nm in (norms if i % 2 == 0 else norms[::-1])]:
             p = b210det.PRESETS[name]
-            if len(names) > 1:
-                r.setup(p, a.port, a.gain, a.norm)
+            if len(names) * len(norms) > 1:
+                r.setup(p, a.port, a.gain, norm)
             frames = max(1, round(a.seconds / p["frame_s"]))
             res, _ = r.dwell(a.freq * 1e6, frames, a.ppm, a.pfa)
             z = res.get("zc")
@@ -145,10 +147,10 @@ def measure(r, a, n, label, attn, log):
             d = v[0] if v else None
             warn = " ADC SATURÉ" if res["adc_peak_dbfs"] > -1 else ""
             t = time.strftime("%H:%M:%S", time.localtime(res["time"]))
-            tag = f"[{TAGS.get(name, name)}]"
+            tag = f"[{TAGS.get(name, name)}" + (" norm ]" if norm else " brut ]" if a.ab else "]")
             if d:
                 if d["solid"]:
-                    hits[name].append([q["cfo_hz"] for q in res["detections"] if q["solid"]])
+                    hits[name, norm].append([q["cfo_hz"] for q in res["detections"] if q["solid"]])
                 ground = abs(p["rate"] / p["n"] - 30e3) < 1
                 # SNR and clock error from the profile only in the ground mode
                 # (short bursts leave noise-only positions, centre on the raster);
@@ -199,10 +201,11 @@ def load_zc(r, a):
 
 def hits_text(hits, n):
     out = []
-    for name, h in hits.items():
+    for (name, norm), h in hits.items():
         p = b210det.PRESETS[name]
         k, c = same_cfo(h, p["rate"] / p["n"])
-        out.append(f"{TAGS.get(name, name)} {len(h)}/{n}"
+        tag = TAGS.get(name, name) + (" normalisé" if norm else " brut" if len({m for _, m in hits}) > 1 else "")
+        out.append(f"{tag} {len(h)}/{n}"
                    + (f" (même écart de fréquence dans {k}/{n} : {c/1e3:+.1f} kHz -> "
                       + ("CONFIRMÉ)" if confirmed(k, n) else "non confirmé)") if h else ""))
     return ", ".join(out)
@@ -223,6 +226,7 @@ def main():
     ap.add_argument("--ppm", type=float, default=-3.75)
     ap.add_argument("--pfa", type=float, default=1e-6)
     ap.add_argument("--norm", action="store_true", help="block normalizer of the FPGA (detect_monitor v1.1) in front of the fold")
+    ap.add_argument("--ab", action="store_true", help="every dwell twice, normalizer off and on (order swapped every dwell)")
     ap.add_argument("--dwells", type=int, default=10)
     ap.add_argument("--delay", type=float, default=0, help="seconds before the first dwell")
     ap.add_argument("--steps", default="0,10,20,30,39", help="suggested attenuation steps, dB (any total can be typed)")
@@ -245,6 +249,9 @@ def main():
             fh.write(json.dumps(row) + "\n")
 
     r = b210det.Radio(a.fpga or "fake.bin")
+    if (a.ab or a.norm) and not r.norm_w:
+        print("Cette image FPGA n'a pas de normaliseur (--norm, --ab).", flush=True)
+        os._exit(1)
     try:
         if a.cmd == "zc":
             learn_zc(r, a, log)
@@ -260,13 +267,13 @@ def main():
                     a.freq = f
                     print(f"{f:.1f} MHz", flush=True)
                     h, _ = measure(r, a, 1, a.label or "balayage", None, log)
-                    found += [f"{f:.1f} ({TAGS.get(k, k)})" for k, v in h.items() if v]
+                    found += [f"{f:.1f} ({TAGS.get(k, k)}{' normalisé' if nm else ''})" for (k, nm), v in h.items() if v]
                 print("Balayage terminé. Détections solides : " + (", ".join(found) or "aucune"), flush=True)
                 sys.stdout.flush()
                 os._exit(0)
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
-                  f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm{', normalisation par bloc' if a.norm else ''}", flush=True)
+                  f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm{', avec et sans normalisation par bloc' if a.ab else ', normalisation par bloc' if a.norm else ''}", flush=True)
             if a.delay:
                 countdown(a.delay)
             if a.cmd == "watch":

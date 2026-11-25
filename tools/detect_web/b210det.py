@@ -406,7 +406,7 @@ class Radio:
 
     def run(self, frames, ppm, shift, stop_event=None):
         """one ofdmdet run; returns the status word fields. With the normalizer
-        on, also pwrdet averages (over 4096 samples) read during the run"""
+        on, also pwrdet averages (over 16384 samples) read during the run"""
         p = self.preset
         rate = self.mcr
         period = p["frame_s"] * rate * (1 + ppm * 1e-6)
@@ -423,7 +423,7 @@ class Radio:
             self.poke(k, v)
         power = []
         if self.norm:
-            self.poke(112, 12)
+            self.poke(112, 14)
         self.poke(96, 1)
         t_start = time.time()
         timeout = frames * p["frame_s"] * 1.5 + 1.0

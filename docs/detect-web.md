@@ -409,10 +409,11 @@ reset path of the DDC; worst path into the normalizer +5.7 ns). Loaded in RAM
 only; receive-only throughput (`tools/baseline.sh`, up to 1 x 61.44 and 2 x 30.72
 MSa/s): no dropped sample.
 
-Host option: `field.py --norm`, "Normalisation par bloc" in the page, off by
+Host option: `field.py --norm` (`--ab`: every dwell off then on, order swapped each
+time, results counted apart), "Normalisation par bloc" in the page, off by
 default, refused on an image without it. SHIFT then comes from the fixed output power
 and the levels (mean power, floor, signal) from pwrdet readings during the run:
-one every 4 ms or more, each averaged over 4096 samples (0.27 ms at 15.36 MSa/s), so they
+one every 4 ms or more, each averaged over 16384 samples (1.07 ms at 15.36 MSa/s; 4096 in the bench run below), so they
 are rougher than those of E.
 
 Bench run, antenna on RX1, gain 40 dB, 2404.5 to 2479.5 MHz, off and on alternating
