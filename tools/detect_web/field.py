@@ -22,8 +22,9 @@ for a laptop on battery). Same driver as the page (b210det.py).
         drone of no known group (--zc-group appris)
     field.py distance --fpga IMG --freq MHZ [--ab]
         live: is the flying drone still received while it goes away? One line
-        per cycle until a key: b (low battery), d (controller disconnected) or
-        q ends it, digits + Enter note the distance (distance.py)
+        per cycle until a key: b (low battery), x (controller disconnected) or
+        q ends it; D and H of the controller's screen + Enter note the
+        position: 120 h30, 120 (D only), h30 (H only) (distance.py)
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
         attenuator steps: asks for the total attenuation in place (any value:
         3, 6, 10, 20 dB pads and several 6 dB ones add up), Enter takes the

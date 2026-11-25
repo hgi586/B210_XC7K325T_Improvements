@@ -75,17 +75,20 @@ UHD's start-up lines out of the prompts.
 
 `field.py distance --freq MHZ --ab` follows one flying drone live (`distance.py`): one line
 per cycle of about 3.2 s (flight form, normalizer off then on), a bell when the drone is
-lost or found again, until a key: `b` (low battery), `d` (controller disconnected) or
-`q`; the measurement in progress is abandoned. Digits + Enter note the distance read on the
-controller; the end lists what was seen per distance noted. While the flight form is lost,
+lost or found again, until a key: `b` (low battery), `x` (controller disconnected) or
+`q`; the measurement in progress is abandoned. D and H of the controller's screen + Enter
+note the position (`120 h30`, `120` for D only, `h30` for H only; the other keeps its value);
+the straight distance sqrt(D² + H²) is added, D taken as horizontal; the end lists what was
+seen per position noted. While the flight form is lost,
 the ground form is tried every third cycle. Status of a line: **DRONE** (Zadoff-Chu events
 of its video), **drone probable** (solid detection with its carrier offset only, learned
 while near), **AUTRE** (solid, another offset), **signal non identifié** (offset not learned
 yet) or **RIEN**. The controller next to the receiver sends 15 kHz bursts too, with the same
 offset on one of its channels in three, hence "probable". Logged as `kind: dwell` with
-`distance_m` and `status`, `kind: distance` (marks) and `kind: distance_fin` (reason). The
+`distance_m`, `hauteur_m`, `droite_m` and `status`, `kind: distance` (marks) and `kind: distance_fin` (reason). The
 classification is checked by `test_distance.py`; the live display on the radio without
-drone and with the fake radio, **not yet with a drone**.
+drone and with the fake radio, **not yet with a drone**
+(without one, up to 3 Zadoff-Chu events in one measurement were seen; 20 make a DRONE).
 
 ## Another host computer (Raspberry Pi 5): `host_bench.py`
 
