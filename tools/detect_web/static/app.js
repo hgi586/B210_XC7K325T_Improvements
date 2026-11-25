@@ -55,13 +55,14 @@ function formConfig() {
   const f = new FormData(form);
   return { preset: f.get("preset"), port: f.get("port"), gain: num(f.get("gain"), "gain"),
            frames: num(f.get("frames"), "trames"), ppm: num(f.get("ppm"), "correction d'horloge"),
-           pfa: Number(f.get("pfa")), freqs: f.get("freqs") };
+           pfa: Number(f.get("pfa")), norm: form.elements.norm.checked, freqs: f.get("freqs") };
 }
 
 function fillForm(cfg) {
   for (const [k, v] of Object.entries(cfg)) {
     const el = form.elements[k];
     if (!el) continue;
+    if (el.type === "checkbox") { el.checked = !!v; continue; }
     if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value == String(v))) {
       el.add(new Option(String(v), String(v)));
     }
@@ -288,7 +289,7 @@ function drawProfile() {
   if (last.saturated) warn.push("profil saturé");
   if (last.bad_entries) warn.push(`${last.bad_entries} entrées illisibles`);
   $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long d'une trame ; ` +
-    `${last.frames} trames, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
+    `${last.frames} trames, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB${last.norm ? ", normalisation par bloc" : ""}, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
     `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; intégration ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s, ` +
     `durée totale ${fmt(last.run_s + last.read_s, 2)} s` +
     (warn.length ? ` — <span class="warn">${warn.join(", ")}</span>` : "");
@@ -386,6 +387,8 @@ async function poll() {
     return;
   }
   if (!formLoaded) { fillForm(state.cfg); formLoaded = true; }
+  form.elements.norm.disabled = !state.has_norm;
+  form.elements.norm.title = state.has_norm ? "" : "absente de cette image FPGA";
   drawStatus(); drawOverview(); drawProfile(); drawTables();
 }
 

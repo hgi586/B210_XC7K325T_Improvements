@@ -239,10 +239,15 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     # |y[n]|^2 + |y[n + N]|^2 (hence rho = |C| / (E / 2)), rounded and
     # shifted right by SHIFT, summed over the frames
     scale = 2.0 ** meta["shift"] / (max(meta["frames"], 1) * 2 * l)
+    # normalized samples (meta["power"]): E says nothing of the input level,
+    # the levels come from pwrdet readings during the run
+    power = meta.get("power")
     # noise: 10th percentile, not the median: a drone in flight transmits
     # two thirds of the time, so the median entry is inside its bursts
     e_med = float(np.percentile(prof[:, 2], 10)) * scale
     fs2 = 32768.0 ** 2
+    if power is not None:
+        e_med = float(np.percentile(power, 10))
     noise_dbfs = 10 * math.log10(max(e_med, 1e-3) / fs2)
     e_fold_med = float(np.percentile(e, 10)) or 1.0
     frame_us = p["frame_s"] * 1e6
@@ -264,7 +269,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
         # levels off near 0.95 (receiver impairments). The energy excess over
         # the median is noisy on weak bursts and right on strong ones.
         snr_rho = 10 * math.log10(r / (1 - r)) if 0 < r < 0.999 else None
-        snr_e = 10 * math.log10(excess) if excess > 1e-3 else None
+        snr_e = 10 * math.log10(excess) if excess > 1e-3 and power is None else None
         snr = snr_e if snr_e is not None and (snr_e > 3.0 or snr_rho is None) else snr_rho
         sig_dbfs = noise_dbfs + snr if snr is not None else None
         # solid: at least SOLID x the thresholds (margin set on a no-drone run,
@@ -300,7 +305,8 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     # fold a drone in flight fills every position two thirds of the time, so
     # the profile has no noise-only part; compare this with the noise floor
     # measured with the drone off
-    mean_dbfs = 10 * math.log10(max(float(prof[:, 2].mean()) * scale, 1e-3) / fs2)
+    mean = float(prof[:, 2].mean()) * scale if power is None else float(np.mean(power))
+    mean_dbfs = 10 * math.log10(max(mean, 1e-3) / fs2)
     return dict(threshold=float(thr), rho_median=float(np.median(rho)), noise_dbfs=noise_dbfs, mean_dbfs=mean_dbfs,
                 rho_stationary=abs(c0) / (e_med_raw / 2),
                 detections=dets, plot=plot, plot_thr=plot_thr, plot_us=p["frame_s"] * 1e6)
@@ -331,6 +337,11 @@ class Radio:
                                "load the detector image with --fpga")
         caps = self.peek(97) >> 40
         self.nmax_log2, self.lmax_log2, self.pos_log2 = (caps >> 16) & 0xFF, (caps >> 8) & 0xFF, caps & 0xFF
+        # block normalizer in front of ofdmdet (detect_monitor v1.1): window in
+        # samples, 0 in older images
+        w = (self.peek(97) >> 32) & 0xFF
+        self.norm_w = (1 << w) if w else 0
+        self.norm = False
         # Zadoff-Chu correlator (zc_monitor.v), absent from older images
         self.has_zc = (self.peek(128) >> 32) == 0x5A434454
         self.zc = None                      # learned template: dict(template, freq, ...)
@@ -346,9 +357,12 @@ class Radio:
     def peek(self, n):
         return self.regs.peek64(n * 8)
 
-    def setup(self, preset, port="RX2", gain=40.0):
+    def setup(self, preset, port="RX2", gain=40.0, norm=False):
         """master clock rate, channel, antenna and gain. A rate change stops
-        radio_clk and resets the detectors: each dwell reprograms them."""
+        radio_clk and resets the detectors: each dwell reprograms them.
+        norm: block normalizer in front of ofdmdet."""
+        if norm and not self.norm_w:
+            raise ValueError("this FPGA image has no block normalizer")
         if port not in PORTS:
             raise ValueError(f"port {port!r}: one of {', '.join(PORTS)}")
         chan, ant = PORTS[port]
@@ -372,7 +386,8 @@ class Radio:
         self.usrp.set_rx_iq_balance(True, chan)
         self.preset, self.chan, self.port = preset, chan, port
         self.gain = self.usrp.get_rx_gain(chan)
-        self.poke(97, chan)                                   # slot n = UHD channel n
+        self.norm = bool(norm)
+        self.poke(97, chan | (self.norm << 6))                # slot n = UHD channel n
 
     def tune(self, freq):
         tr = self.usrp.set_rx_freq(self.uhd.types.TuneRequest(freq), self.chan)
@@ -390,7 +405,8 @@ class Radio:
                     clip=(self.peek(113) & U32))
 
     def run(self, frames, ppm, shift, stop_event=None):
-        """one ofdmdet run; returns the status word fields"""
+        """one ofdmdet run; returns the status word fields. With the normalizer
+        on, also pwrdet averages (over 4096 samples) read during the run"""
         p = self.preset
         rate = self.mcr
         period = p["frame_s"] * rate * (1 + ppm * 1e-6)
@@ -405,6 +421,9 @@ class Radio:
         for k, v in ((98, p["n"]), (99, p["l"]), (100, pint), (101, pfrac), (102, p["step"]),
                      (103, plen), (104, frames), (105, shift)):
             self.poke(k, v)
+        power = []
+        if self.norm:
+            self.poke(112, 12)
         self.poke(96, 1)
         t_start = time.time()
         timeout = frames * p["frame_s"] * 1.5 + 1.0
@@ -417,9 +436,13 @@ class Radio:
                 return None
             if time.time() - t_start > timeout:
                 raise RuntimeError(f"ofdmdet run did not finish in {timeout:.1f} s (status {s:#x})")
-            time.sleep(min(0.05, frames * p["frame_s"] / 10))
+            if self.norm:
+                power.append(self.peek(112) & U32)
+                time.sleep(0.004)
+            else:
+                time.sleep(min(0.05, frames * p["frame_s"] / 10))
         return dict(frames=int(s >> 32), saturated=bool((s >> 2) & 1), t0=int(self.peek(99)), plen=plen,
-                    period=pint + pfrac / 65536)
+                    period=pint + pfrac / 65536, power=power)
 
     def read_profile(self, plen, stop_event=None):
         """(plen, 3) int64: C.re, C.im, E"""
@@ -525,7 +548,9 @@ class Radio:
         # SHIFT: keep a burst at the instantaneous peak power over all frames
         # below 2^30 per entry (32-bit saturation), about 10 dB of headroom
         # over the burst's average power
-        worst = max(lv["peak"], 1) * p["l"] * frames
+        # (normalized: fixed mean power 2^28 / W, 6 dB above it)
+        peak = 2.0 ** 28 / self.norm_w * 4 if self.norm else max(lv["peak"], 1)
+        worst = peak * p["l"] * frames
         shift = max(0, min(63, math.ceil(math.log2(worst / 2.0 ** 30))))
         if zc_on:
             self.poke(128, 0x3)                              # clear at the start of the run
@@ -542,10 +567,11 @@ class Radio:
         prof, bad = self.read_profile(st["plen"], stop_event)
         if prof is None:
             return None
-        meta = dict(preset=p, frames=st["frames"], shift=shift)
+        meta = dict(preset=p, frames=st["frames"], shift=shift,
+                    power=np.array(st["power"] or [lv["avg"]], float) if self.norm else None)
         a = analyse(prof, meta, pfa)
         adc_dbfs = 20 * math.log10(max(lv["adc_peak"], 1) / 2048.0)
-        return dict(freq=freq, actual=actual, time=time.time(), port=self.port, gain=self.gain,
+        return dict(freq=freq, actual=actual, time=time.time(), port=self.port, gain=self.gain, norm=self.norm,
                     frames=st["frames"], ppm=ppm, shift=shift, saturated=st["saturated"], t0=st["t0"],
                     bad_entries=bad, adc_peak_dbfs=adc_dbfs, adc_over=lv["adc_over"],
                     avg_dbfs=10 * math.log10(max(lv["avg"], 1) / 32768.0 ** 2),
@@ -563,7 +589,7 @@ class Scanner:
         # what a dwell polls to stop early: stop pressed or settings changed
         self.abort = type("Abort", (), {"is_set": lambda _: self.stop_event.is_set() or self.changed.is_set()})()
         self.thread = None
-        self.cfg = dict(preset="o4_both", port="RX2", gain=40.0, frames=2000, ppm=-3.75, pfa=1e-6,
+        self.cfg = dict(preset="o4_both", port="RX2", gain=40.0, frames=2000, ppm=-3.75, pfa=1e-6, norm=False,
                         freqs="2402.5-2482.5:5, 5727.5-5847.5:5")
         self.mode = "idle"
         self.start_at = None                # delayed start: device time.time() it begins
@@ -600,11 +626,14 @@ class Scanner:
         if not 1e-12 <= cfg["pfa"] <= 0.1:
             raise ValueError("pfa 1e-12..0.1")
         parse_freqs(cfg["freqs"])
+        cfg["norm"] = bool(cfg["norm"])
+        if cfg["norm"] and not getattr(self.radio, "norm_w", 0):
+            raise ValueError("this FPGA image has no block normalizer")
         with self.lock:
             if cfg == self.cfg:
                 return
-            if (cfg["preset"], cfg["port"]) != (self.cfg["preset"], self.cfg["port"]):
-                self.results.clear()        # other signal or input: old rows no longer comparable
+            if any(cfg[k] != self.cfg[k] for k in ("preset", "port", "norm")):
+                self.results.clear()        # other signal, input or processing: old rows no longer comparable
                 self.last = None
             self.cfg = cfg
             self.changed.set()
@@ -654,13 +683,13 @@ class Scanner:
                 freqs = [dwell_freq] if mode == "dwell" else parse_freqs(cfg["freqs"])
                 names = members(cfg["preset"])
                 if len(names) == 1:
-                    self.radio.setup(PRESETS[names[0]], cfg["port"], cfg["gain"])
+                    self.radio.setup(PRESETS[names[0]], cfg["port"], cfg["gain"], cfg["norm"])
                 for i, f in enumerate(freqs):
                     if self.stop_event.is_set() or self.changed.is_set():
                         break
                     for name in names:
                         if len(names) > 1:
-                            self.radio.setup(PRESETS[name], cfg["port"], cfg["gain"])
+                            self.radio.setup(PRESETS[name], cfg["port"], cfg["gain"], cfg["norm"])
                         with self.lock:
                             self.current = dict(freq=f, index=i, count=len(freqs), since=time.time(), preset=name)
                         out = self.radio.dwell(f, frames_for(cfg["preset"], cfg["frames"], name), cfg["ppm"],
@@ -735,4 +764,4 @@ class Scanner:
                         error=self.error, sweeps=self.sweeps, dwells=self.dwells,
                         results=sorted(rows, key=lambda r: (r["freq"], order.index(r["preset"]))),
                         events=self.events[:100], last=self.last, serial=self.radio.serial,
-                        fpga=os.path.basename(self.radio.fpga), now=time.time())
+                        fpga=os.path.basename(self.radio.fpga), has_norm=bool(getattr(self.radio, "norm_w", 0)), now=time.time())

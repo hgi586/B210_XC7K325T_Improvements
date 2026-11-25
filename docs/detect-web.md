@@ -400,8 +400,38 @@ steps, restarts) and of 1 048 576 samples of a recording (W = 64, level as strea
 UHD); `detect_monitor.py` checks the whole path to the profile and t0, with the
 normalizer off and on. All 14 deliberate faults were caught. Out of context
 on xc7k325t-2, 61.44 MHz: 439 LUT, 307 registers, 4 DSP, no BRAM, slack 13.8 ns
-alone; `detect_monitor` 2076 -> 2591 LUT, 10 -> 14 DSP, slack 10.8 ns. Not done: a
-full image, any run on the FPGA, the host option (CONFIG bit and SHIFT).
+alone; `detect_monitor` 2076 -> 2591 LUT, 10 -> 14 DSP, slack 10.8 ns. The netlist
+after synthesis (W = 64, funcsim in xsim) gives the same samples as the model.
+
+**Full image 925eb6a** (2026-11-25): 47218 LUT (23.2 %), 144.5 BRAM, 248 DSP, all
+timing met (WNS +0.111 ns, at the FX3 interface as before; radio_clk +3.76 ns, a
+reset path of the DDC; worst path into the normalizer +5.7 ns). Loaded in RAM
+only; receive-only throughput (`tools/baseline.sh`, up to 1 x 61.44 and 2 x 30.72
+MSa/s): no dropped sample.
+
+Host option: `field.py --norm`, "Normalisation par bloc" in the page, off by
+default, refused on an image without it. SHIFT then comes from the fixed output power
+and the levels (mean power, floor, signal) from pwrdet readings during the run:
+one every 4 ms or more, each averaged over 4096 samples (0.27 ms at 15.36 MSa/s), so they
+are rougher than those of E.
+
+Bench run, antenna on RX1, gain 40 dB, 2404.5 to 2479.5 MHz, off and on alternating
+at each frequency (order swapped every pass), 6 passes, 1 s folded, data and scripts
+in `fa_20261125/`. The radio was not told whether the drone was off; nothing was
+confirmed in either setting.
+
+| Form | Normalizer | Runs | Global >= 1 x | Global >= 2 x | Both, max | Both >= 1.25 x | Median global threshold |
+|---|---|---|---|---|---|---|---|
+| ground | off | 96 | 55 | 19 | 1.13 | 0 | 0.061 |
+| ground | on | 96 | 1 | 0 | 0.95 | 0 | 0.011 |
+| flight | off | 96 | 2 | 0 | 1.00 | 0 | 0.028 |
+| flight | on | 96 | 0 | 0 | 0.90 | 0 | 0.0042 |
+
+The threshold falls by 4 to 17 dB (ground) and 3 to 19 dB (flight) on the channels
+with interference, and by 0 to 2 dB on 2464.5 and 2469.5 MHz. That is a drop of the
+threshold, not a measured gain in sensitivity: no known signal was present, and
+the burst's own rho also changes under interference. Not done: a drone, the
+loop, 61.44 MSa/s presets with the normalizer.
 
 Replayed on the logged dwells, earlier criterion (global, 2 x; offsets and ratios only: `rho_loo` did not exist
 in the older logs):

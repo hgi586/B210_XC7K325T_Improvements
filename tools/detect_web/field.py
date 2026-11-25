@@ -131,7 +131,7 @@ def measure(r, a, n, label, attn, log):
         for name in names:
             p = b210det.PRESETS[name]
             if len(names) > 1:
-                r.setup(p, a.port, a.gain)
+                r.setup(p, a.port, a.gain, a.norm)
             frames = max(1, round(a.seconds / p["frame_s"]))
             res, _ = r.dwell(a.freq * 1e6, frames, a.ppm, a.pfa)
             z = res.get("zc")
@@ -222,6 +222,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=1.0, help="folded per dwell and per form (frames = seconds / frame)")
     ap.add_argument("--ppm", type=float, default=-3.75)
     ap.add_argument("--pfa", type=float, default=1e-6)
+    ap.add_argument("--norm", action="store_true", help="block normalizer of the FPGA (detect_monitor v1.1) in front of the fold")
     ap.add_argument("--dwells", type=int, default=10)
     ap.add_argument("--delay", type=float, default=0, help="seconds before the first dwell")
     ap.add_argument("--steps", default="0,10,20,30,39", help="suggested attenuation steps, dB (any total can be typed)")
@@ -250,7 +251,7 @@ def main():
         elif a.cmd == "scan":
             scan(r, a, log)
         else:
-            r.setup(b210det.PRESETS[b210det.members(a.preset)[0]], a.port, a.gain)
+            r.setup(b210det.PRESETS[b210det.members(a.preset)[0]], a.port, a.gain, a.norm)
             load_zc(r, a)
             if a.cmd == "sweep":
                 p = b210det.PRESETS[b210det.members(a.preset)[0]]
@@ -265,7 +266,7 @@ def main():
                 os._exit(0)
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
-                  f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm", flush=True)
+                  f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm{', normalisation par bloc' if a.norm else ''}", flush=True)
             if a.delay:
                 countdown(a.delay)
             if a.cmd == "watch":

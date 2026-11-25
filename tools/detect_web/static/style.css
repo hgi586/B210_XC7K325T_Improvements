@@ -64,3 +64,5 @@ th:first-child, td:first-child { text-align: left; }
 tr.hit td { color: var(--hit); font-weight: 600; }
 tr.current td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 td .warn, td.warn { color: var(--warn); }
+label.check { display: flex; gap: .5em; align-items: center; }
+label.check input { width: auto; margin: 0; }
