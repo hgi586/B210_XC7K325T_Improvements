@@ -368,6 +368,30 @@ quiet ones (2417.5 and 2462.5 MHz) it is small. White-noise control, ground
 form: phase only loses about 0.5 to 1.2 dB, 1 bit 1.2 to 1.8 dB, block
 normalization about 0.
 
+### Bit-exact model of the normalization (Verilog not written)
+
+`sw/dsp_models/blocknorm_model.py`: sliding power sum over W samples, gain from
+a small table (3 mantissa bits, 10-bit entries) and a shift, 16-bit output.
+Same data as above, now with a 12-bit ADC, the exact `ofdmdet_core` arithmetic
+(checked against `ofdmdet_model.py`) and the shipped host thresholds. Scripts
+`fa_20261124/bn_*`.
+
+| Ground form (36 windows per level) | No drone, both >= 1.25 x, of 102 (max) | -5 dB | -10 dB | -15 dB |
+|---|---|---|---|---|
+| linear (as built) | 0 (1.23) | 13 | 7 | 0 |
+| W = 128, table | 0 (1.19) | 36 | 36 | 30 |
+| W = 128, power-of-two gain (no multiplier) | 0 (1.16) | 36 | 36 | 30 |
+| W = 64, table | 0 (1.16) | 36 | 36 | 29 |
+| W = 256, table | 0 (1.21) | 36 | 36 | 29 |
+| W = 128, table, causal (no data delay) | 0 (1.19) | 36 | 36 | 29 |
+
+Flight form, -15, -20, -25 dB: linear 14, 5, 2 of 36; W = 64 or 128 with table 36,
+36, 34. No flight false alarm >= 1 x (max 1.00). White noise, floors -63 and
+-50 dBFS, weak signal: every variant within about 0.2 dB of linear in the
+ground form. No saturation. Window length, centring and the table matter
+little; the gain is on busy channels, about none on 2417.5 and 2462.5 MHz
+(ground form, -15 dB). Not covered: multipath, real simultaneous reception, the Verilog.
+
 Replayed on the logged dwells, earlier criterion (global, 2 x; offsets and ratios only: `rho_loo` did not exist
 in the older logs):
 
