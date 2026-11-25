@@ -14,6 +14,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sw", "dsp_models"))
+import blocknorm_model  # noqa: E402
 import ofdmdet_model  # noqa: E402
 import pwrdet_model   # noqa: E402
 
@@ -65,7 +66,14 @@ def run_case(vvp, wd, name, i12, q12, cfg):
     # The tap sees sample k with vita_time c0 + k + 1 (see the testbench)
     k0 = hw["t0"][0] - hw["c0"][0] - 1
     iq16 = np.stack([i12 * 16, q12 * 16], 1)
-    ref = ofdmdet_model.run(iq16[k0:], cfg["N"], cfg["L"], cfg["PINT"], cfg["PFRAC"], cfg["STEP"],
+    # Normalizer on: t0 is the time of the raw sample, so the same k0 picks the
+    # normalized one; y[n] of the model holds z = x[n - W/2]
+    src = iq16
+    if cfg.get("NORM"):
+        src = blocknorm_model.run(np.concatenate([iq16, np.zeros((32, 2), np.int64)]), 6, 3)[32:]
+    if k0 < 0:                          # started on the zeros before the file
+        src = np.concatenate([np.zeros((-k0, 2), np.int64), src])
+    ref = ofdmdet_model.run(src[max(k0, 0):], cfg["N"], cfg["L"], cfg["PINT"], cfg["PFRAC"], cfg["STEP"],
                             cfg["PLEN"], cfg["NFR"], cfg["SHIFT"])
     v = ref["visited"]
     if (prof[v] == X).any():
@@ -148,6 +156,16 @@ def main():
     i, q = frames(rng, 2 * P + 4000, N, L, P, 250, 60)
     ok &= run_case(vvp, wd, "rate61", i, q, dict(SLOT=1, N=N, L=L, PINT=P, PFRAC=0, STEP=16,
                                                  PLEN=9600, NFR=2, SHIFT=12, START_AT=1000, THRESH=0xFFFFFFFF))
+
+    # Normalizer on, both slots: bursts 40 dB over the noise, and a start soon
+    # after sample 0 (window still filling up)
+    for slot, at in ((0, 123), (1, 2)):
+        N, L, P = 64, 8, 1500
+        i, q = frames(rng, 7000, N, L, P, 300, 3)
+        i[900:1000] = rng.choice([-2048, 2047], 100)
+        ok &= run_case(vvp, wd, f"norm{slot}", i, q, dict(SLOT=slot, N=N, L=L, PINT=P, PFRAC=0x4000, STEP=2,
+                                                         PLEN=700, NFR=4, SHIFT=4, START_AT=at,
+                                                         THRESH=30_000_000, NORM=1))
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

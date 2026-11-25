@@ -2,9 +2,9 @@
 LIB := ../lib
 TOP := ../top/b200
 
-.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor zc_monitor b200_io clean
+.PHONY: all gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat blocknorm detect_monitor zc_monitor b200_io clean
 
-all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat detect_monitor zc_monitor b200_io
+all: gnss_pps_telemetry gps_uart_bridge gps_autoconfig adf4001_guard adc_monitor osc_monitor rnd_clip_slice droop_comp wb_fir cordic_sat blocknorm detect_monitor zc_monitor b200_io
 
 gnss_pps_telemetry:
 	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/gnss_pps_telemetry.v \
@@ -69,8 +69,14 @@ cordic_sat:
 	@grep -q '^PASS' build/$@.log
 
 DETECT := $(LIB)/detect
+# Sliding-window normalizer vs. its bit-exact model, W = 64 (as built) and others
+blocknorm:
+	@for w in 4 6 7; do iverilog -g2012 -Wall -Pblocknorm_tb.WLOG2=$$w -o build/$@_$$w.vvp $@_tb.v $(DETECT)/blocknorm.v || exit 1; done
+	python3 blocknorm.py build 6:build/$@_6.vvp 7:build/$@_7.vvp 4:build/$@_4.vvp | tee build/$@.log
+	@grep -q '^PASS$$' build/$@.log
+
 detect_monitor:
-	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/detect_monitor.v $(DETECT)/ofdmdet_core.v $(DETECT)/pwrdet_core.v
+	iverilog -g2012 -Wall -o build/$@.vvp $@_tb.v $(TOP)/detect_monitor.v $(DETECT)/blocknorm.v $(DETECT)/ofdmdet_core.v $(DETECT)/pwrdet_core.v
 	python3 detect_monitor.py build/$@.vvp build | tee build/$@.log
 	@grep -q '^PASS$$' build/$@.log
 

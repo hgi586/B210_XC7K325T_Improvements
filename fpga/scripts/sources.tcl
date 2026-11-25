@@ -99,6 +99,7 @@ set VERILOG_SOURCES {
   fpga/lib/dsp/rnd_clip_slice.v
   fpga/lib/dsp/droop_comp.v
   fpga/lib/dsp/wb_fir.v
+  fpga/lib/detect/blocknorm.v
   fpga/lib/detect/ofdmdet_core.v
   fpga/lib/detect/pwrdet_core.v
   fpga/top/b200/detect_monitor.v

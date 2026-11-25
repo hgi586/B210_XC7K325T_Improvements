@@ -29,6 +29,11 @@
 //                   [4:2] that pin (0..7)
 //                   [5] strobe source: 0 pwrdet over_now, 1 ofdmdet frame start
 //                       (stretched to 64 samples)
+//                   [6] ofdmdet input: 0 raw samples, 1 block-normalized
+//                       (blocknorm.v, 2^NORM_WLOG2 samples). A write here
+//                       restarts the normalizer (zero history): leave at least
+//                       2 x 2^NORM_WLOG2 samples before starting a run.
+//                       pwrdet always takes the raw samples
 //   98  N           delay, 1 .. 2^NMAX_LOG2 (default 512)
 //   99  L           cyclic prefix, 1 .. 2^LMAX_LOG2 (default 36)
 //   100 PERIOD_INT  frame period, integer samples, >= 8 (default 38400)
@@ -44,9 +49,11 @@
 //
 // Readback (64-bit; UHD: peek64(N * 8))
 //   96  {"DETM", major[15:0], minor[15:0]}
-//   97  {NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], 34'b0, config[5:0]}
+//   97  {NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], NORM_WLOG2[7:0], 25'b0, config[6:0]}
+//       (NORM_WLOG2 = 0 and minor = 0 in images without the normalizer)
 //   98  {frame_count[31:0], 29'b0, saturated, done, running}
-//   99  t0: vita_time of the run's first sample (n = 0)
+//   99  t0: vita_time of the run's first sample (n = 0), at the antenna side of
+//       the normalizer when it is on
 //   100 {C.im[31:0], C.re[31:0]} of the fetched entry
 //   101 {valid, 15'b0, addr[15:0], E[31:0]}; valid clears on a fetch, sets
 //       when the entry is in
@@ -64,7 +71,8 @@ module detect_monitor #(
   parameter [7:0] BASE      = 8'd96,
   parameter       NMAX_LOG2 = 12,
   parameter       LMAX_LOG2 = 10,
-  parameter       POS_LOG2  = 14
+  parameter       POS_LOG2  = 14,
+  parameter       NORM_WLOG2 = 6      // 2 to 7
 ) (
   input             clk,
   input             rst,
@@ -80,7 +88,7 @@ module detect_monitor #(
   output reg [9:0]  strobe_mask       // fp_gpio pin taken over by the strobe
 );
   localparam [15:0] VERSION_MAJOR = 16'd1;
-  localparam [15:0] VERSION_MINOR = 16'd0;
+  localparam [15:0] VERSION_MINOR = 16'd1;
 
   localparam [POS_LOG2:0] PLEN_MAX     = 1 << POS_LOG2;
   localparam [POS_LOG2:0] PLEN_DEFAULT = (PLEN_MAX < 9600) ? PLEN_MAX : 9600;
@@ -88,7 +96,7 @@ module detect_monitor #(
   //---------------------------------------------------------------------------
   // Settings
   //---------------------------------------------------------------------------
-  reg  [5:0]          config_r;
+  reg  [6:0]          config_r;
   reg  [NMAX_LOG2:0]  reg_n;
   reg  [LMAX_LOG2:0]  reg_l;
   reg  [31:0]         reg_period_int;
@@ -114,7 +122,7 @@ module detect_monitor #(
 
   always @(posedge clk) begin
     if (rst) begin
-      config_r        <= 6'd0;
+      config_r        <= 7'd0;
       reg_n           <= 512;
       reg_l           <= 36;
       reg_period_int  <= 32'd38400;
@@ -146,7 +154,7 @@ module detect_monitor #(
                            clear_stats <= wd[2];
                            clear_avg   <= wd[3];
                          end
-          BASE + 8'd1:   config_r        <= wd[5:0];
+          BASE + 8'd1:   config_r        <= wd[6:0];
           BASE + 8'd2:   reg_n           <= n_ok;
           BASE + 8'd3:   reg_l           <= l_ok;
           BASE + 8'd4:   reg_period_int  <= (wd < 8) ? 32'd8 : wd;
@@ -177,6 +185,24 @@ module detect_monitor #(
   end
 
   //---------------------------------------------------------------------------
+  // Block normalizer in front of ofdmdet. A CONFIG write restarts it on the
+  // first sample of the selected slot (y shows it two cycles after the write).
+  //---------------------------------------------------------------------------
+  localparam [63:0] NORM_DELAY = 10 + (1 << NORM_WLOG2) / 2;   // blocknorm.v
+
+  wire [31:0] yn;
+  reg         cfg_wr_d, norm_restart;
+  always @(posedge clk) begin
+    cfg_wr_d     <= set_stb && (set_addr == BASE + 8'd1);
+    norm_restart <= rst || cfg_wr_d;
+  end
+
+  blocknorm #(.WLOG2(NORM_WLOG2)) blocknorm (
+    .clk(clk), .restart(norm_restart), .i_tdata(y), .o_tdata(yn));
+
+  wire [31:0] y_det = config_r[6] ? yn : y;
+
+  //---------------------------------------------------------------------------
   // ofdmdet
   //---------------------------------------------------------------------------
   wire               running, done, saturated;
@@ -196,10 +222,11 @@ module detect_monitor #(
     .start(run_start), .stop(run_stop),
     .running(running), .done(done), .saturated(saturated), .frame_count(frame_count),
     .rd_req(prof_req), .rd_addr(prof_addr), .rd_ack(prof_ack), .rd_data(prof_data),
-    .i_tdata(y), .i_tlast(1'b0), .i_tvalid(1'b1), .i_tready(),
+    .i_tdata(y_det), .i_tlast(1'b0), .i_tvalid(1'b1), .i_tready(),
     .o_tdata(), .o_tlast(), .o_tvalid(), .o_tready(1'b1));
 
-  // The core takes sample n = 0 in the cycle after start
+  // The core takes sample n = 0 in the cycle after start (normalized samples
+  // are NORM_DELAY old by then)
   reg        t0_pending;
   reg [63:0] t0;
   always @(posedge clk) begin
@@ -208,7 +235,7 @@ module detect_monitor #(
       t0         <= 64'd0;
     end else begin
       t0_pending <= run_start;
-      if (t0_pending) t0 <= y_time;
+      if (t0_pending) t0 <= y_time - (config_r[6] ? NORM_DELAY : 64'd0);
     end
   end
 
@@ -283,7 +310,7 @@ module detect_monitor #(
   always @(posedge clk) begin
     case (rb_addr)
       BASE:          rb_data <= {32'h4445544D, VERSION_MAJOR, VERSION_MINOR};   // "DETM"
-      BASE + 8'd1:   rb_data <= {NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], 34'd0, config_r};
+      BASE + 8'd1:   rb_data <= {NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], NORM_WLOG2[7:0], 25'd0, config_r};
       BASE + 8'd2:   rb_data <= {frame_count, 29'd0, saturated, done, running};
       BASE + 8'd3:   rb_data <= t0;
       BASE + 8'd4:   rb_data <= prof_q[63:0];

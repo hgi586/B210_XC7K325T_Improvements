@@ -346,7 +346,7 @@ Real drone captures with white noise added keep their sensitivity (ground 22
 Nov, flight 21 and 24 Nov: still detected at the same noise level, +20 dB over
 the mean power).
 
-### Normalizing before the fold (not built)
+### Normalizing before the fold (offline)
 
 Offline test on recorded samples (no-drone IQ at 2415-2465 MHz, 102 windows of
 1 s; drone captures of 21 and 22 Nov added at several levels, 36 windows per
@@ -368,7 +368,7 @@ quiet ones (2417.5 and 2462.5 MHz) it is small. White-noise control, ground
 form: phase only loses about 0.5 to 1.2 dB, 1 bit 1.2 to 1.8 dB, block
 normalization about 0.
 
-### Bit-exact model of the normalization (Verilog not written)
+### Bit-exact model of the normalization
 
 `sw/dsp_models/blocknorm_model.py`: sliding power sum over W samples, gain from
 a small table (3 mantissa bits, 10-bit entries) and a shift, 16-bit output.
@@ -390,7 +390,18 @@ Flight form, -15, -20, -25 dB: linear 14, 5, 2 of 36; W = 64 or 128 with table 3
 -50 dBFS, weak signal: every variant within about 0.2 dB of linear in the
 ground form. No saturation. Window length, centring and the table matter
 little; the gain is on busy channels, about none on 2417.5 and 2462.5 MHz
-(ground form, -15 dB). Not covered: multipath, real simultaneous reception, the Verilog.
+(ground form, -15 dB). Not covered: multipath, real simultaneous reception.
+
+The Verilog is `fpga/lib/detect/blocknorm.v` (W = 64, table), in front of
+`ofdmdet_core` in `detect_monitor.v`, off by default (CONFIG bit 6,
+`docs/registers.md`). Simulation: identical to the model on every sample of the
+cases of `fpga/sim/blocknorm.py` (W = 16, 64, 128; noise, extremes, impulses, level
+steps, restarts) and of 1 048 576 samples of a recording (W = 64, level as streamed by
+UHD); `detect_monitor.py` checks the whole path to the profile and t0, with the
+normalizer off and on. All 14 deliberate faults were caught. Out of context
+on xc7k325t-2, 61.44 MHz: 439 LUT, 307 registers, 4 DSP, no BRAM, slack 13.8 ns
+alone; `detect_monitor` 2076 -> 2591 LUT, 10 -> 14 DSP, slack 10.8 ns. Not done: a
+full image, any run on the FPGA, the host option (CONFIG bit and SHIFT).
 
 Replayed on the logged dwells, earlier criterion (global, 2 x; offsets and ratios only: `rho_loo` did not exist
 in the older logs):

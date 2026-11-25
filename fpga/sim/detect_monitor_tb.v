@@ -7,7 +7,7 @@
 // models. vita_time is the cycle count, so t0 locates the run in the file.
 //
 // Plusargs: STIM, OUT, NSAMP, SLOT, N, L, PINT, PFRAC, STEP, PLEN, NFR, SHIFT,
-// START_AT (sample index of the start write), THRESH
+// START_AT (sample index of the start write), THRESH, NORM (normalizer on)
 `timescale 1ns/1ps
 module detect_monitor_tb;
   reg clk = 0, rst = 1;
@@ -43,7 +43,7 @@ module detect_monitor_tb;
 
   // Stimulus: one 24-bit word per line, {I[11:0], Q[11:0]}
   reg [23:0] stim [0:4194303];
-  integer nsamp, slot, n, l, pint, pfrac, step, plen, nfr, shift, start_at, thresh;
+  integer nsamp, slot, n, l, pint, pfrac, step, plen, nfr, shift, start_at, thresh, norm;
   integer k = 0, fd, a, guard;
   reg go = 0;
   reg [63:0] c0 = 0;
@@ -80,17 +80,18 @@ module detect_monitor_tb;
     if (!$value$plusargs("SHIFT=%d", shift)) shift = 10;
     if (!$value$plusargs("START_AT=%d", start_at)) start_at = 100;
     if (!$value$plusargs("THRESH=%d", thresh)) thresh = -1;
+    if (!$value$plusargs("NORM=%d", norm)) norm = 0;
     $readmemh(stim_f, stim, 0, nsamp - 1);
 
     repeat (4) @(posedge clk); rst = 0;
-    peek(96, r);  check("magic DETM", r[63:32], 32'h4445544D); check("version 1.0", r[31:0], 32'h00010000);
-    peek(97, r);  check("caps", r[63:40], {8'd12, 8'd10, 8'd14});
+    peek(96, r);  check("magic DETM", r[63:32], 32'h4445544D); check("version 1.1", r[31:0], 32'h00010001);
+    peek(97, r);  check("caps", r[63:32], {8'd12, 8'd10, 8'd14, 8'd6});
     peek(102, r); check("default N, L", r, {32'd512, 32'd36});
     peek(104, r); check("default step, plen", r, {32'd4, 32'd9600});
 
     // Strobe on pin 5, source frame start
-    poke(97, {26'd0, 1'b1, 3'd5, 1'b1, slot[0]});
-    peek(97, r);  check("config", r[5:0], {1'b1, 3'd5, 1'b1, slot[0]});
+    poke(97, {25'd0, norm[0], 1'b1, 3'd5, 1'b1, slot[0]});
+    peek(97, r);  check("config", r[6:0], {norm[0], 1'b1, 3'd5, 1'b1, slot[0]});
     repeat (2) @(posedge clk);
     check("strobe mask pin 5", strobe_mask, 10'h020);
 

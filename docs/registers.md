@@ -65,7 +65,7 @@ showed up in slot 1 with two channels; see technical-notes.md.)
 `peak` is the largest |I| or |Q| (0..2048); `over_count` counts samples with
 |I| or |Q| ≥ THRESH; `sticky` is set by the first such sample.
 
-## Signal detectors, `fpga/top/b200/detect_monitor.v` (v1.0)
+## Signal detectors, `fpga/top/b200/detect_monitor.v` (v1.1)
 
 `ofdmdet_core` (cyclic-prefix delay-and-correlate with a frame profile in
 block RAM) and `pwrdet_core` (average power, peak, clipping, threshold), the
@@ -95,7 +95,7 @@ profile is 9600 entries, 137 per symbol, at every rate):
 | N | Write | Readback |
 |---|---|---|
 | 96 | CTRL: bit0 start an ofdmdet run, bit1 stop, bit2 clear pwrdet stats, bit3 reset the pwrdet average | `{"DETM", major, minor}` |
-| 97 | CONFIG: [0] slot (0: rx0, 1: rx1), [1] strobe on fp_gpio, [4:2] its pin (0–7), [5] strobe source (0: pwrdet `over_now`, 1: ofdmdet frame start, 64 samples) | `{NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], 0, config[5:0]}` |
+| 97 | CONFIG: [0] slot (0: rx0, 1: rx1), [1] strobe on fp_gpio, [4:2] its pin (0–7), [5] strobe source (0: pwrdet `over_now`, 1: ofdmdet frame start, 64 samples), [6] block normalizer on the ofdmdet input (v1.1) | `{NMAX_LOG2[7:0], LMAX_LOG2[7:0], POS_LOG2[7:0], NORM_WLOG2[7:0], 0, config[6:0]}` (NORM_WLOG2 = 0 in v1.0) |
 | 98 | N, 1 .. 4096 (default 512) | `{frame_count[31:0], 0, saturated, done, running}` |
 | 99 | L, 1 .. 1024 (default 36) | t0: device time of the run's first sample |
 | 100 | PERIOD_INT, ≥ 8 (default 38400) | fetched entry `{C.im[31:0], C.re[31:0]}` |
@@ -117,6 +117,22 @@ write its address to 106 and read 101 (until `valid`) and 100. t0 is the
 `vita_time` of sample n = 0 of the run, on the raw tap; the host stream has a
 constant extra delay through the DDC (droop compensation, wide-band FIR), to
 calibrate once. The frame-start strobe is the way to check it on a scope.
+
+**Block normalizer (v1.1, `fpga/lib/detect/blocknorm.v`)**: with CONFIG bit 6
+the samples going to ofdmdet are divided by the root of the power summed over a
+64-sample window centred on them, so a strong interference burst weighs no more
+than its duration (`docs/detect-web.md`). pwrdet keeps the raw samples. Bit 6
+off (reset value) leaves ofdmdet exactly as in v1.0.
+
+* Every CONFIG write restarts the normalizer (zero history). The first samples
+  are zeros or normalized over a short window: write CONFIG first, then at
+  least 128 sample clocks later start the run.
+* The output has a fixed mean power, 2^28 / 64 over a window, whatever the
+  input: a run's SHIFT follows from that, no longer from pwrdet's peak, and
+  with the normalizer on E no longer measures the input level.
+* Normalized samples reach ofdmdet 42 clocks late (10 pipeline, 32 window); t0
+  is corrected, the frame-start strobe is not.
+* The window is 64 raw samples: 4.2 µs at 15.36 MSa/s, 1 µs at 61.44 MSa/s.
 
 ## Zadoff-Chu correlator, `fpga/top/b200/zc_monitor.v` (v1.0)
 

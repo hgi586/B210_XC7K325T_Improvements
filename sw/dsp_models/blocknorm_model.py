@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bit-exact model of a block (sliding window) normalizer in front of
-ofdmdet_core. Integer only. The Verilog is not written yet: this model is its
-specification.
+ofdmdet_core. Integer only. The Verilog is fpga/lib/detect/blocknorm.v (mbits = 3,
+centred), compared sample by sample by fpga/sim/blocknorm.py.
 
 Input x[n]: sc16 (int16 I, Q), one sample per clock, zero history.
 
@@ -56,7 +56,7 @@ def run(iq, wlog2=7, mbits=3, centred=True):
     s = power_sum(iq, wlog2)
     d = (1 << wlog2) // 2 if centred else 0
     z = np.zeros_like(iq)
-    z[d:] = iq[:iq.shape[0] - d]
+    z[d:] = iq[:max(iq.shape[0] - d, 0)]
     nz = s > 0
     k = np.zeros(s.size, np.int64)
     k[nz] = np.frexp(s[nz].astype(np.float64))[1] - 1        # exact: S < 2^53
