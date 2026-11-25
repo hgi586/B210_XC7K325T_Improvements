@@ -20,6 +20,10 @@ for a laptop on battery). Same driver as the page (b210det.py).
         drone flying: which of the 30 Zadoff-Chu groups its bursts use (60 ms of
         streamed samples). Also saves the symbol as received (--zc-file), for a
         drone of no known group (--zc-group appris)
+    field.py distance --fpga IMG --freq MHZ [--ab]
+        live: is the flying drone still received while it goes away? One line
+        per cycle until a key: b (low battery), d (controller disconnected) or
+        q ends it, digits + Enter note the distance (distance.py)
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
         attenuator steps: asks for the total attenuation in place (any value:
         3, 6, 10, 20 dB pads and several 6 dB ones add up), Enter takes the
@@ -246,7 +250,7 @@ def hits_text(hits, n):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["scan", "watch", "attn", "zc", "sweep"])
+    ap.add_argument("cmd", choices=["scan", "watch", "attn", "zc", "sweep", "distance"])
     ap.add_argument("--fpga")
     ap.add_argument("--fake", action="store_true", help="no radio: synthetic results (fake_radio.py)")
     ap.add_argument("--port", default="RX1", choices=list(b210det.PORTS))
@@ -306,12 +310,17 @@ def main():
                 print("Balayage terminé. Détections solides : " + (", ".join(found) or "aucune"), flush=True)
                 sys.stdout.flush()
                 os._exit(0)
+            if a.cmd == "distance":
+                a.preset = "o4_vol"
             label = b210det.COMBOS[a.preset]["label"] if a.preset in b210det.COMBOS else b210det.PRESETS[a.preset]["label"]
             print(f"{a.freq:.1f} MHz, {label}, entrée {a.port}, gain {r.gain:.0f} dB, "
                   f"durée d'intégration {a.seconds:g} s par mode, {a.ppm} ppm{', avec et sans normalisation par bloc' if a.ab else ', normalisation par bloc' if a.norm else ''}", flush=True)
             if a.delay:
                 countdown(a.delay)
-            if a.cmd == "watch":
+            if a.cmd == "distance":
+                import distance
+                distance.follow(r, a, log, b210det)
+            elif a.cmd == "watch":
                 h, n = measure(r, a, a.dwells, a.label, None, log)
                 print(f"Détections : {hits_text(h, n)} mesures d'une seconde" if a.seconds == 1 else
                       f"Détections : {hits_text(h, n)} mesures de {a.seconds:g} s", flush=True)

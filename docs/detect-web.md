@@ -73,6 +73,20 @@ measures it. Every dwell goes to `--log` (JSON lines)
 with its label and attenuation. Set `UHD_LOG_CONSOLE_LEVEL=warning` to keep
 UHD's start-up lines out of the prompts.
 
+`field.py distance --freq MHZ --ab` follows one flying drone live (`distance.py`): one line
+per cycle of about 3.2 s (flight form, normalizer off then on), a bell when the drone is
+lost or found again, until a key: `b` (low battery), `d` (controller disconnected) or
+`q`; the measurement in progress is abandoned. Digits + Enter note the distance read on the
+controller; the end lists what was seen per distance noted. While the flight form is lost,
+the ground form is tried every third cycle. Status of a line: **DRONE** (Zadoff-Chu events
+of its video), **drone probable** (solid detection with its carrier offset only, learned
+while near), **AUTRE** (solid, another offset), **signal non identifié** (offset not learned
+yet) or **RIEN**. The controller next to the receiver sends 15 kHz bursts too, with the same
+offset on one of its channels in three, hence "probable". Logged as `kind: dwell` with
+`distance_m` and `status`, `kind: distance` (marks) and `kind: distance_fin` (reason). The
+classification is checked by `test_distance.py`; the live display on the radio without
+drone and with the fake radio, **not yet with a drone**.
+
 ## Another host computer (Raspberry Pi 5): `host_bench.py`
 
 The detection itself runs in the FPGA, so a smaller host does not change the
