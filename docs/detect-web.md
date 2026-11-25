@@ -336,10 +336,37 @@ pfa 1e-6, RX1): dwells with at least one detection.
 | flight, 5.2 and 5.8 GHz | 390 | 5 | 0 | 2 | 0 |
 
 The 1.25 was chosen after seeing this run's maximum (1.22), so its zeros are
-not an independent estimate; a second run with the criterion fixed beforehand
-is the one to read (below). Real drone captures with white noise added keep
-their sensitivity (ground 22 Nov, flight 21 and 24 Nov: still detected at the
-same noise level, +20 dB over the mean power).
+not an independent estimate. A second run (18:53-19:51 the same day, same 55
+channels, 10 passes in another random order, criterion and code frozen
+beforehand) is: **0 solid in 1100 dwells** (12 of 1100 at 1 x; largest 1.17).
+0 of 1100 bounds the rate below 0.27 % per dwell at 95 %; 0 of the 160 ground
+dwells at 2.4 GHz only below 1.9 %. One site, one afternoon and evening.
+
+Real drone captures with white noise added keep their sensitivity (ground 22
+Nov, flight 21 and 24 Nov: still detected at the same noise level, +20 dB over
+the mean power).
+
+### Normalizing before the fold (not built)
+
+Offline test on recorded samples (no-drone IQ at 2415-2465 MHz, 102 windows of
+1 s; drone captures of 21 and 22 Nov added at several levels, 36 windows per
+level; scripts and data in `fa_20261124/nl_*`): the nonlinearity is applied to
+each sample before the lag product, then the same chain and the same thresholds.
+
+| Ground form | No drone, both >= 1.25 x (max) | Drone -5 dB | -10 dB | -15 dB |
+|---|---|---|---|---|
+| linear (as built) | 0 (1.23) | 12/36 | 6/36 | 0/36 |
+| phase only, x/abs(x) | 0 (1.02) | 36/36 | 36/36 | 28/36 |
+| 1 bit I and Q | 0 (1.06) | 36/36 | 36/36 | 27/36 |
+| blanker, 3 x median | 0 (0.98) | 36/36 | 36/36 | 27/36 |
+| 128-sample block normalization | 0 (1.12) | 36/36 | 36/36 | 30/36 |
+
+(drone level relative to the capture; linear at 0 dB: 27/36.) The flight form
+behaves the same (linear 25, 14, 5, 2 of 36 at -10, -15, -20, -25 dB, block
+normalization 36, 36, 36, 34). The gain comes from the busy channels; on the two
+quiet ones (2417.5 and 2462.5 MHz) it is small. White-noise control, ground
+form: phase only loses about 0.5 to 1.2 dB, 1 bit 1.2 to 1.8 dB, block
+normalization about 0.
 
 Replayed on the logged dwells, earlier criterion (global, 2 x; offsets and ratios only: `rho_loo` did not exist
 in the older logs):
