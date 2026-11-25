@@ -247,9 +247,10 @@ All the Mini 5 captures the ground presets were designed on show the ground
 form. In flight the video level was 16 dB higher, yet the ground preset lost
 it, which is what limited the range on 2026-11-19 too. The flight form needs
 the same -3.75 ppm (fold-period search on both captures: best between -4 and
--3.5 ppm; +-2 ppm costs about 7 %). Its centre sat about 1.2 MHz below the
-frequency chosen on the RC 2, off the 15 kHz grid of the LO, so the clock
-error cannot be read from the carrier offset in this mode.
+-3.5 ppm; +-2 ppm costs about 7 %). Its centre is
+on the x.5 MHz raster (2466.50 and 2439.51 MHz in these two captures, one
+channel away from the values noted for the session; 2467.51 MHz on 21, 24 and 25
+November): an earlier version of this page took it as an offset of the signal.
 
 Margin, from the captures with white noise added (equivalent to an attenuator
 in front of the receiver), flight preset, 1 s:
@@ -265,6 +266,48 @@ With a 0.5 ms fold the drone fills every profile position two thirds of the
 time: there is no noise-only part, so the SNR cannot be estimated from the
 profile; the mean power of the run is shown instead, to compare with the floor
 measured with the drone off.
+
+### Field measurement of 25 November (image 925eb6a, normalizer off and on)
+
+`mesure_parc.sh` at 2467.5 MHz, gain 40, RX1 (`parc_20261125_0735`; the optional
+distance and attenuator steps were not run). Solid detections and median ratio to
+the threshold, each measurement done with the normalizer off and on:
+
+| State | Form | Off | On |
+|---|---|---|---|
+| drone and RC 2 off | flight and ground | 0/12 | 0/12 |
+| on the ground | ground | 4/4, 41.8 x | 4/4, 40.0 x |
+| on the ground | flight | 0/4 | 0/4 |
+| in flight | flight | 3/3, 36.8 x | 3/3, 32.7 x |
+| in flight | ground | 0/3 | 0/3 |
+
+Offsets steady within 25 Hz per form (confirmed). On this quiet channel the
+normalizer lowers the ratio by 4 and 11 % and gains nothing, as expected. It does gain where the video is only partly in
+the band and interference is present (sweep in flight, one measurement each):
+
+| Sweep frequency, MHz | Off | On |
+|---|---|---|
+| 2459.5 | 1.9 x | 27.9 x |
+| 2464.5 | 35.9 x | 40.9 x |
+| 2469.5 | 31.9 x | 30.7 x |
+| 2474.5 | 15.5 x | 20.0 x |
+| 2479.5 | nothing | 10.4 x |
+
+(2479.5: bursts of 0.28 ms at 2480 MHz, about -23 dBFS in the capture.) No known
+attenuation or distance: not a measured gain in dB.
+
+From 2404.5 to 2454.5 MHz the same sweep gives a solid detection at 10 of 11
+frequencies off and 10 of 11 on (1.5 to 8 x). The captures show 15 kHz bursts of the link
+itself there: controller bursts hopping on the raster, sync pairs at 2419.5 MHz
+and Drone ID at 2414.5, 2429.5 and 2444.5 MHz
+(`~/o4_detect/O4_detector_report.md`, section 3.7). Drone and RC 2 off, the same form
+gave none in 160 measurements (24 November), but this session has no sweep with the drone off.
+So in flight a solid detection means the link is there, not that the video is on that
+channel; the strongest ratio is the video.
+
+ZC correlator: learned in flight, 1670 to 1693 events/s at 2467.5, 2464.5 and 2469.5 MHz,
+level max 0.85 to 0.90. The learned symbol is the Zadoff-Chu of length 601, group 29
+(root 582), the same group as on the ground, so it could be generated instead of learned.
 
 ## Zadoff-Chu correlator (flight form)
 
