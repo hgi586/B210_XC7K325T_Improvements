@@ -17,9 +17,9 @@ for a laptop on battery). Same driver as the page (b210det.py).
     field.py sweep --fpga IMG [--band 2.4] [--preset o4_vol]
         one pass over the band, one dwell per frequency and form
     field.py zc    --fpga IMG --freq MHZ
-        drone flying: learn the Zadoff-Chu of its bursts from 60 ms of streamed
-        samples and save it (--zc-file); watch and attn then load it into the
-        FPGA correlator and add its event count to the [vol] lines
+        drone flying: which of the 30 Zadoff-Chu groups its bursts use (60 ms of
+        streamed samples). Also saves the symbol as received (--zc-file), for a
+        drone of no known group (--zc-group appris)
     field.py attn  --fpga IMG --freq MHZ [--steps 0,10,20,30,39] [--dwells 4]
         attenuator steps: asks for the total attenuation in place (any value:
         3, 6, 10, 20 dB pads and several 6 dB ones add up), Enter takes the
@@ -27,7 +27,9 @@ for a laptop on battery). Same driver as the page (b210det.py).
 
 Every dwell is appended to --log (JSON lines) with the label and the
 attenuation, for the analysis afterwards. The image is loaded into the
-FPGA's RAM only.
+FPGA's RAM only. The [vol] lines end with the event count of the FPGA's
+Zadoff-Chu correlator, programmed with the generated first symbol of group
+--zc-group (29: Mini 5).
 """
 import argparse
 import json
@@ -167,11 +169,17 @@ def measure(r, a, n, label, attn, log):
 
 
 def learn_zc(r, a, log):
-    """drone flying on a.freq: learn its Zadoff-Chu and save it"""
+    """drone flying on a.freq: find its Zadoff-Chu group, save the symbol as received"""
     if not getattr(r, "has_zc", False):
         print("Cette image FPGA n'a pas de corrélateur ZC.", flush=True)
         return
     r.setup(b210det.PRESETS["o4_vol"], a.port, a.gain)
+    ids = r.zc_identify(a.freq * 1e6, a.ppm)
+    known = ids[0][0] > 0.4 and ids[0][0] > 1.5 * ids[1][0]
+    print("Groupe du ZC : " + (f"{ids[0][1]} (corrélation {ids[0][0]:.2f}, suivant {ids[1][0]:.2f})" if known else
+                               f"aucun reconnu (meilleur : {ids[0][1]}, {ids[0][0]:.2f} ; suivant {ids[1][0]:.2f})"), flush=True)
+    log(dict(kind="zc_group", time=time.time(), freq=a.freq * 1e6, port=a.port, gain=r.gain,
+             group=ids[0][1] if known else None, levels=ids[:5]))
     try:
         z = r.zc_learn(a.freq * 1e6)
     except ValueError as e:
@@ -179,23 +187,48 @@ def learn_zc(r, a, log):
         return
     np.savez(a.zc_file, template=z["template"], freq=z["freq"], rate=z["rate"], time=z["time"],
              groups=np.array(z["groups"]), coherence=z["coherence"])
-    print(f"ZC appris à {a.freq:.1f} MHz : {z['bursts']} rafales, {z['zc_bursts']} avec un ZC, séquences {z['groups']} "
+    print(f"ZC appris à {a.freq:.1f} MHz : {z['bursts']} salves, {z['zc_bursts']} avec un ZC, séquences {z['groups']} "
           f"(gardée : {z['chosen']}), cohérence {z['coherence']:.2f} -> {a.zc_file}", flush=True)
-    # check: the correlator on 1 s with the new template
+    # check: the correlator on 1 s with the learned template, then the generated one
     r.zc_program(a.freq * 1e6)
     time.sleep(1.0)
     q = r.zc_read(0)
     log(dict(kind="zc_learn", time=z["time"], freq=z["freq"], port=a.port, gain=r.gain, groups=z["groups"],
              chosen=z["chosen"], bursts=z["bursts"], zc_bursts=z["zc_bursts"], coherence=z["coherence"],
              check_count=q["count"], check_max=q["max_level"]))
-    print(f"Vérification : {q['count']} événements ZC en 1 s, max {q['max_level']:.2f} (1 = parfait)", flush=True)
+    print(f"Vérification : {q['count']} événements ZC en 1 s avec le symbole appris, max {q['max_level']:.2f} (1 = parfait)", flush=True)
+    if known:
+        r.zc_generate(ids[0][1])
+        r.zc_program(a.freq * 1e6, ppm=a.ppm)
+        time.sleep(1.0)
+        q = r.zc_read(0)
+        print(f"               {q['count']} avec le symbole généré du groupe {ids[0][1]}, max {q['max_level']:.2f}", flush=True)
+
+
+def zc_group(text):
+    """--zc-group: 0..29, "non" (None) or "appris" """
+    if text in ("non", "appris"):
+        return text
+    g = int(text)
+    if not 0 <= g <= 29:
+        raise argparse.ArgumentTypeError("0 to 29, non or appris")
+    return g
 
 
 def load_zc(r, a):
-    """load a saved Zadoff-Chu into the driver (programmed at each dwell)"""
-    if getattr(r, "has_zc", False) and os.path.exists(a.zc_file):
+    """template of the correlator (programmed at each dwell): generated from
+    --zc-group, or the saved one (appris)"""
+    if not getattr(r, "has_zc", False):
+        return
+    if a.zc_group != "appris":
+        r.zc_generate(None if a.zc_group == "non" else a.zc_group)
+    elif not os.path.exists(a.zc_file):
+        r.zc_generate(None)
+        print(f"Pas de ZC appris ({a.zc_file}) : corrélateur arrêté", flush=True)
+    else:
         z = np.load(a.zc_file)
-        r.zc = dict(template=z["template"], freq=float(z["freq"]), rate=float(z["rate"]))
+        r.zc = dict(template=z["template"], freq=float(z["freq"]), rate=float(z["rate"]), group=None)
+        r.zc_loaded = None
         print(f"ZC chargé ({a.zc_file}, appris à {float(z['freq'])/1e6:.1f} MHz)", flush=True)
 
 
@@ -232,6 +265,8 @@ def main():
     ap.add_argument("--steps", default="0,10,20,30,39", help="suggested attenuation steps, dB (any total can be typed)")
     ap.add_argument("--label", default="")
     ap.add_argument("--log", default="/media/ubuntu/capture/field_log.jsonl")
+    ap.add_argument("--zc-group", type=zc_group, default=29,
+                    help="Zadoff-Chu group of the correlator (0..29; 29: Mini 5), non: correlator off, appris: the symbol saved by zc")
     ap.add_argument("--zc-file", help="learned Zadoff-Chu (default: zc_template.npz next to --log)")
     a = ap.parse_args()
     if a.cmd not in ("scan", "sweep") and a.freq is None:

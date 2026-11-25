@@ -34,7 +34,7 @@
       <label>Gain RX (dB)
         <input name="gain" type="number" min="0" max="76" step="any" value="40">
       </label>
-      <label>Trames repliées
+      <label title="une période : trame au sol de 2,5 ms (30 kHz) ou créneau de vol de 0,5 ms (15 kHz)">Périodes repliées
         <select name="frames" id="frames">
           <option>10</option><option>40</option><option>100</option><option>200</option>
           <option selected>400</option><option>1000</option><option>2000</option><option>4000</option>
@@ -57,6 +57,10 @@
     </div>
     <label class="check"><input name="norm" id="norm" type="checkbox"> Normalisation par bloc (FPGA)</label>
     <div class="note" id="norm-info">Ramène chaque échantillon à la puissance des 64 voisins : une salve forte (Wi-Fi) ne pèse plus que par sa durée.</div>
+    <label id="zc-label">Groupe du ZC vidéo (corrélateur du FPGA, forme vol)
+      <input name="zc_group" type="number" min="0" max="29" step="1" placeholder="sans">
+    </label>
+    <div class="note">29 : Mini 5. Vide : sans corrélateur. Le nombre d'événements est affiché dans la colonne des détections (environ 1700 par seconde, drone en vol).</div>
     <div class="note">−3,75 ppm : écart mesuré entre ce récepteur et le Mini 5. 0 sur la boucle RF (même horloge).</div>
 
     <label>Fréquences centrales (MHz)
@@ -83,7 +87,6 @@
     <div class="buttons">
       <input id="dwell-freq" type="number" step="any" placeholder="MHz">
       <button type="button" id="dwell">Surveiller une fréquence</button>
-      <button type="button" id="zc-learn" title="drone en vol sur cette fréquence : apprend son Zadoff-Chu pour le corrélateur du FPGA">Apprendre le ZC</button>
     </div>
     <div id="msg" class="msg"></div>
   </form>

@@ -12,6 +12,11 @@ class FakeRadio:
     chan = 0
     norm_w = 64
     norm = False
+    has_zc = True
+    zc = None
+
+    def zc_generate(self, group=29):
+        self.zc = None if group is None else dict(group=int(group))
 
     def __init__(self, fpga="fake.bin", args=""):
         self.fpga = fpga
@@ -58,9 +63,13 @@ class FakeRadio:
                              comb=7 if flight else 20, rho_loo=0.9, solid=True, over_global=20.0 if flight else 6.0, pos_us=26.0, start_us=120.0,
                              snr_db=14.5 if flight else -1.5, snr_rho_db=None, snr_e_db=None,
                              sig_dbfs=-45.0, cfo_hz=-1.0e3))
+        zc_res = None
+        if flight and self.zc is not None:
+            n = 1675 if dets and self.zc["group"] == 29 else 0
+            zc_res = dict(count=n, overflow=n > 0, max_level=0.93 if n else 0.14, events=[], group=self.zc["group"])
         res = dict(freq=freq, actual=freq, time=time.time(), port=self.port, gain=self.gain, norm=self.norm, frames=frames,
                    ppm=ppm, shift=0, saturated=False, t0=0, bad_entries=0, adc_peak_dbfs=-34.0, adc_over=0,
-                   avg_dbfs=-60.0, run_s=frames * p["frame_s"], read_s=read_s, threshold=0.004 if flight else 0.01,
+                   avg_dbfs=-60.0, zc=zc_res, run_s=frames * p["frame_s"], read_s=read_s, threshold=0.004 if flight else 0.01,
                    rho_median=0.002, noise_dbfs=-62.0, mean_dbfs=-45.0 if dets else -62.0,
                    rho_stationary=0.01, detections=dets,
                    plot=[0.002 + (0.9 if dets and k == 20 else 0.0) for k in range(600)],

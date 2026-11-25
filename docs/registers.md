@@ -139,8 +139,8 @@ off (reset value) leaves ofdmdet exactly as in v1.0.
 A programmable 1024-tap correlator on the raw samples of one data slot (slot n
 = UHD channel n), for the first symbol of a known burst: the DJI O4 flight
 form starts its bursts with a Zadoff-Chu symbol and repeats it every 0.5 ms
-slot (`docs/detect-web.md`). The host learns the template from samples streamed
-through UHD and writes it here. Samples and template are reduced to the signs
+slot (`docs/detect-web.md`). The host generates the template
+(group 29 for the Mini 5) and writes it here. Samples and template are reduced to the signs
 of I and Q, so the result does not depend on the gain and a strong
 interference burst weighs no more than noise.
 

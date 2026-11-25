@@ -3,8 +3,13 @@
 A receive-only host program for the detector image (`detect_monitor.v`,
 registers 96–117 in `registers.md`). It tunes the radio over a list of
 frequencies, runs the FPGA's cyclic-prefix detector (`ofdmdet_core`) for a
-number of frames at each one, reads the frame profile back over USB and shows
+number of folding periods at each one, reads the profile back over USB and shows
 what it found in a web page.
+
+Two periods of the link and one of the detector must not be confused: the **ground
+frame** (2.5 ms, 30 kHz spacing, drone on the ground), the **flight frame** (5 ms, 15 kHz)
+and the **folding period** over which the FPGA adds up the correlation (the ground frame
+for `o4_10`, the 0.5 ms flight slot for `o4_vol`, the registers' PERIOD).
 
 | File | Contents |
 |---|---|
@@ -54,17 +59,14 @@ the run; in the ground mode also the SNR and the clock error estimated from the
 carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
 step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
 `o4_10` for one only) and `--seconds` (default 1 per form: 2000 slots in
-flight, 400 frames on the ground) set the numerology and the fold. `--fake`
+flight, 400 ground frames on the ground) set the numerology and the fold. `--fake`
 runs without a radio (synthetic results, `fake_radio.py`), for testing.
 
-`field.py zc --freq MHZ` (drone flying, image with `zc_monitor`): streams 60 ms
-of samples through UHD, finds the bursts' first symbols, keeps those that are a
-Zadoff-Chu (frequency-domain chirp), groups them by sequence, averages the most
-common one into the template (`zc.py`) and saves it as `zc_template.npz` next
-to the log. `watch` and `attn` then load it into the FPGA correlator
-(`zc_monitor.v`, registers 128-136), re-centred for each LO, and add its event
-count over the dwell to the `[vol]` lines (`ZC n évén. max m`, m = 1 for a
-perfect match). The guided script does this step after the free watch. `attn` asks for
+The `[vol]` lines of `watch`, `sweep` and `attn` end with the event count of the FPGA's
+Zadoff-Chu correlator over the dwell (`ZC n évén. max m`, m = 1 for a perfect match),
+programmed with the generated symbol of `--zc-group` (default 29, Mini 5). `field.py zc
+--freq MHZ` (drone flying) tells which of the 30 groups is on the air; see "Zadoff-Chu
+correlator" below. `attn` asks for
 the total attenuation in place at each step (any value, so pads add up: 3,
 6, 10, 20 dB and several 6 dB ones; Enter takes the next suggested step) and
 measures it. Every dwell goes to `--log` (JSON lines)
@@ -115,8 +117,8 @@ results; only the frequencies of the present list are shown):
 * **Entrée du B210**: RX1, RX2 (default), TRX1 or TRX2 in reception. RX1/TRX1
   are UHD channel 0, RX2/TRX2 channel 1; the detector takes the slot of the
   same channel.
-* **Gain RX**, **Trames repliées** (frames folded by the FPGA per dwell,
-  default 400 = 1 s for the 2.5 ms DJI frame), **Correction d'horloge** (ppm,
+* **Gain RX**, **Périodes repliées** (folding periods added up by the FPGA per dwell,
+  default 2000 = 1 s of 0.5 ms flight slots, 400 for the 2.5 ms ground frame), **Correction d'horloge** (ppm,
   below), **Fausses alarmes** (CFAR false-alarm probability per profile
   position, default 1e-6).
 * **Fréquences centrales**: MHz, as ranges `start-stop:step` and/or single
@@ -137,14 +139,14 @@ Display:
 
 * **Vue d'ensemble**: per frequency, the best peak over its threshold (log
   scale; red = detection). Click a bar to watch that frequency.
-* **Dernière mesure**: the folded rho along one frame and the threshold (per
+* **Dernière mesure**: the folded rho along one folding period and the threshold (per
   position: the higher of the global and the local one), with
   the dwell's noise level, ADC peak and timings. Warnings for ADC overload,
   profile saturation and unreadable entries.
 * **Observations**: the latest dwell at each frequency: detection, rho, peak
   over threshold, SNR, signal and noise level, ADC peak, carrier offset.
 * **Détections**: every detection, newest first, with its position in the
-  frame and its reliability (solide / douteuse, see below). For the DJI presets,
+  folding period and its reliability (solide / douteuse, see below). For the DJI presets,
   two bursts 2007.6 µs apart are labelled video (drone) and controller. Which
   of the two is which was inferred with both ends on, not checked with only one
   on: see "Reliability" below.
@@ -158,47 +160,47 @@ MHz preset), so 2.3 dB below the SNR in the 9 MHz the O4 video occupies.
 1. Tune (`set_rx_freq`), wait 30 ms (LO lock; the AD9361 DC tracking settles
    in about 5 ms after a retune of less than 100 MHz, see technical-notes).
 2. Levels over 50 ms: pwrdet average and peak power, ADC monitor peak.
-3. SHIFT: the smallest that keeps an entry below 2^30 if every frame carried
+3. SHIFT: the smallest that keeps an entry below 2^30 if every folding period carried
    the measured peak power over the whole L window (about 10 dB of headroom
    over a burst's average power). If the run still saturates, it is repeated
    with SHIFT + 3.
-4. ofdmdet run: N, L, the frame period corrected by the ppm setting
+4. ofdmdet run: N, L, the folding period corrected by the ppm setting
    (PERIOD_INT + PERIOD_FRAC / 65536 samples), STEP, PROFILE_LEN, the number of
-   frames.
+   folding periods.
 5. Profile readout: 9600 entries × (1 write + 2 reads) over USB, about 2.6 s.
-   This, not the acquisition, sets the sweep speed: one dwell of 400 frames at
+   This, not the acquisition, sets the sweep speed: one dwell of 400 ground frames of
    2.5 ms takes about 3.7 s, a sweep of both DJI bands (42 frequencies) about
    2.6 min.
 6. Host chain (`analyse()`): the same steps as rfnoc-ofdmdet
    `sim/host_chain.py` (fold over K symbols, ordered-statistic CFAR, grouping
    of spikes whole symbols apart), with two additions:
    * **Stationary part removed.** Before the fold, the complex median of C
-     over the frame is subtracted from every entry. A tone or DC residue in the
+     over the folding period is subtracted from every entry. A tone or DC residue in the
      band gives the same lag-N correlation at every position; folded over
-     hundreds of frames it does not average out, and since the CFAR assumes a
+     hundreds of periods it does not average out, and since the CFAR assumes a
      zero-mean statistic it raised the threshold about 12-fold (0.13 instead of
-     0.011 at 400 frames on the loop). This is what the "spurs notched" test of
+     0.011 at 400 ground frames on the loop). This is what the "spurs notched" test of
      the DC tracking study measured on streamed samples (the ±1 MHz pair and
      the near-DC hump), done here on the profile. Bursts cover less than half
-     the frame, so the median does not see them.
+     the ground frame, so the median does not see them.
    * **Self-masking.** A strong burst leaves partial-fold peaks inside its own
      K symbols; detections that start within K symbols (+10 µs) of a stronger
      one are dropped. The DJI controller burst is 492 µs or more from the video,
      outside the mask.
 
-   SNR: from rho (S / (S + N) for a burst present in every folded frame) on
+   SNR: from rho (S / (S + N) for a burst present in every folded period) on
    weak bursts, from the energy excess over the median above +3 dB, where rho
    levels off near 0.95.
 
 ## Clock correction (ppm)
 
-The FPGA folds frames at a fixed period. The transmitter's frame, counted in
+The FPGA folds at a fixed period. The transmitter's ground frame, counted in
 this receiver's samples, is (1 + d) × 2.5 ms, d the relative clock error. Over
-400 frames, 1 ppm of error smears a burst by 15 samples (the CP window is 36),
+400 ground frames, 1 ppm of error smears a burst by 15 samples (the CP window is 36),
 so d must be known within about ±0.5 ppm. The default −3.75 ppm is what all
 four Mini 5 captures gave with this receiver (its own error is about 3.8 ppm,
-O4 report). Use 0 ppm on the RF loop. With fewer frames the setting matters
-less (40 frames: 1.5 samples per ppm).
+O4 report). Use 0 ppm on the RF loop. With fewer ground frames the setting matters
+less (40: 1.5 samples per ppm).
 
 ## Presets
 
@@ -213,7 +215,7 @@ own link, so the form can only change with the drone's geometry or channel;
 sweeping both covers either case. `server.py --fake` runs the page without a
 radio.
 
-| Preset | Rate (MSa/s) | N | L | Frame folded | K | Step (MHz) | Tested |
+| Preset | Rate (MSa/s) | N | L | Folding period | K | Step (MHz) | Tested |
 |---|---|---|---|---|---|---|---|
 | DJI O4 in flight 10 MHz (default, `o4_vol`) | 15.36 | 1024 | 72 | 0.5 ms slot | 7 | 5 | Mini 5 in flight, park captures (below) |
 | DJI O4 in flight 20 MHz (`o4_vol_20`) | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | assumed: 20 MHz flight mode not captured |
@@ -239,7 +241,7 @@ the RC 2; captures `parc_20261120_1241`, analysis scripts in
 | | On the ground | In flight |
 |---|---|---|
 | Subcarrier spacing | 30 kHz (symbol 33.3 µs) | 15 kHz (symbol 66.7 µs), normal CP (4.7 µs) |
-| Bursts | 12 symbols, one per 2.5 ms frame | 0.5 ms slots of 7 symbols; one burst of 1.75-3.7 ms every 5 ms, about 67 % of the time |
+| Bursts | 12 symbols, one per 2.5 ms ground frame | 0.5 ms slots of 7 symbols; one burst of 1.75-3.7 ms every 5 ms, about 67 % of the time |
 | Ground preset (`o4_10`) | 26-48 x threshold | 1.0 x: not seen |
 | Flight preset (`o4_vol`, as LTE 10 MHz) | | 20.9 x and 15.1 x (the two captures) |
 
@@ -306,28 +308,44 @@ So in flight a solid detection means the link is there, not that the video is on
 channel; the strongest ratio is the video.
 
 ZC correlator: learned in flight, 1670 to 1693 events/s at 2467.5, 2464.5 and 2469.5 MHz,
-level max 0.85 to 0.90. The learned symbol is the Zadoff-Chu of length 601, group 29
-(root 582), the same group as on the ground, so it could be generated instead of learned.
+level max 0.85 to 0.90.
 
 ## Zadoff-Chu correlator (flight form)
 
-Each flight burst starts with a boosted (+10 dB) Zadoff-Chu symbol (a
-frequency-domain chirp: second phase difference coherence 0.99, against 0.03
-for a data symbol), and the same sequence comes back every 0.5 ms slot inside
-the bursts, so a 1-bit correlator on that symbol fires about 1700 times a
-second on a flying Mini 5. The bursts do not all use one sequence: on 80
-bursts of the 21 Nov capture, the 64 at the main position of the 5 ms grid
-share one, those starting about 1 ms later use two others, and two bursts a
-fourth. The main one was the same in the park capture of 20 Nov (another
-channel: only its frequency offset differed), so it belongs to the drone, but
-the template as received depends on where the video sits relative to the LO.
-Hence learning on site (`field.py zc`, the page's "Apprendre le ZC"), and the
-re-centring of the template for each LO.
+The video bursts in flight start with a Zadoff-Chu symbol of length 601 on 601
+subcarriers, DC nulled, root q = floor(601 (group + 1) / 31 + 0.5), **group 29** (root
+582) on the Mini 5: the group of the ground form (O4 report, sections 3.1 and 3.7). It
+leads the bursts of 53, 40 and 3 symbols; later symbols of the bursts use the same
+sequence, so a 1-bit correlator on it fires about 1700 times a second on a flying Mini 5.
+Its level above the data is 11 dB on 21 November and 0 dB on the other days.
 
-On the flight capture, the learned 1-bit template found 40 of 51 bursts as
-captured, 37 with 25 dB of white noise added, 30 with 30 dB, 29 with 35 dB and
-5 with 40 dB (the rest start with another sequence), and it gives the time of
-each burst to the sample.
+**The host generates it** (`zc.generate()`), rotated by the carrier offset of the clock
+error (ppm x LO) and written to the FPGA at each LO; nothing has to be learned. The video
+is taken at the LO. `--zc-group` of `field.py` (default 29; `non`: off) and "Groupe du ZC
+vidéo" in the page choose the group. Offline check on the recordings, with the
+threshold and holdoff of the FPGA (`parc_20261125_0735/analyse/zcgen`), events per second
+over 1 s and best level (1 = perfect):
+
+| Recording | Learned on 25 Nov | Generated, group 29 | LO 1 MHz off | LO 2 MHz off |
+|---|---|---|---|---|
+| flight 20 Nov, 2466.5 | 1669, 0.87 | 1671, 0.95 | 1680, 1864 | 2257, 3167 |
+| flight 20 Nov, 2439.5, busy | 1666, 0.88 | 1671, 0.95 | 1684, 1918 | 2315, 3223 |
+| flight 21 Nov, 2467.5 | 1660, 0.87 | 1659, 0.92 | 1674, 1758 | 2018, 3054 |
+| flight 24 Nov, 2467.5 | 1672, 0.88 | 1677, 0.92 | 1673, 1953 | 1909, 3304 |
+| flight 25 Nov, 2467.5 | 1672, 0.85 | 1676, 0.94 | 1685, 1842 | 2247, 3164 |
+| ground 22 Nov; nothing on 25 Nov; RC 2 alone 24 Nov | 0 | 0 | 0 | 0 or 1 |
+
+(Off by 1 or 2 MHz, LO below then above: the level falls to 0.5 and one symbol gives
+several events, so the count is no longer a count of symbols; it still tells there is a
+video within +-2 MHz.) Groups 0, 5, 21 and 28 give 0 to 2 events. With white noise added
+(+10, +15, +20, +25 dB, 0.5 s), learned against generated: 771/807, 90/107, 75/75, 34/41 on
+21 November; 801/801, 112/178, 0/0, 0/0 on 20 November.
+
+`field.py zc` (drone flying) tells which group is on the air from 60 ms of samples
+(`zc.identify()`): 0.99 to 1.00 for group 29 on three flight recordings, 0.73 with the LO
+1 MHz off, at most 0.19 for another group; 0.14 on the ground form and 0.13 without a
+drone. It also saves the symbol as received, for a drone that uses none of the 30 groups
+(`--zc-group appris`).
 
 `zc_monitor.v` (registers 128-136) is the FPGA side: 1024 taps, signs only
 (four 1024-bit popcounts, no multiplier), about 12 700 LUTs and 2 DSPs.
@@ -343,7 +361,8 @@ samples: 32 of 32 (gain 40) and 24 of 24 (gain 65) identical, same sample and
 same mag2, none missing and none extra. This needs the DDC's frequency shift
 forced to 0 (manual `dsp_freq`): UHD otherwise leaves -0.894 Hz, which rotates
 the streamed samples with respect to the tap the correlator reads (constant
-delay of 51 samples between the two).
+delay of 51 samples between the two). Same test with the generated symbols of groups 29 and 5
+(2026-11-25, gain 60, threshold 9000): 241 of 241 identical, delay 51.
 
 ## Reliability of a detection
 
@@ -352,7 +371,7 @@ delay of 51 samples between the two).
   through the fold alone (an earlier version of this page took 5 or more as
   proof; that was wrong).
 * **Two thresholds, both must be passed** (`analyse()`). The global one takes
-  one noise level for the whole frame (25th percentile of rho). The local one
+  one noise level for the whole folding period (25th percentile of rho). The local one
   (`local_threshold()`) takes the mean of rho² over the neighbours within 3
   symbols, leaving out 2 L around the position and around each whole number of
   symbols. Interference that stands out where it falls raises its own
@@ -493,7 +512,7 @@ in the older logs):
 Switch-off test (2026-11-24 16:31, 2467.5 MHz, ground form, drone and RC 2
 linked, motors off; the drone is then switched off with the RC 2 left on):
 
-* linked: one steady burst per frame, 13 to 73 x the threshold, carrier offset
+* linked: one steady burst per ground frame, 13 to 73 x the threshold, carrier offset
   +9.33 to +9.41 kHz in 36 of 37 dwells (the missing one, 16:32:24, had strong
   interference, mean power -44 dBFS), level -55 to -48 dBFS;
 * in 5 of those dwells a second, stronger burst (-44 to -36 dBFS) whose offset
@@ -522,7 +541,7 @@ peak near the drone.
 ## Results on the RF loop
 
 `loop_selftest.py`: TRX2 → 10 dB → RX2, 2440 MHz, RX gain 17 dB, bursts at
-−30 dBFS RMS, 400 frames, 0 ppm, image 911c6a8.
+−30 dBFS RMS, 400 ground frames, 0 ppm, image 911c6a8.
 
 | TX gain (dB) | Detections | rho | × threshold | SNR (dB, sampled band) |
 |---|---|---|---|---|

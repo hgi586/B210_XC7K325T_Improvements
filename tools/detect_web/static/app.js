@@ -54,8 +54,10 @@ function num(v, name) {
 function formConfig() {
   const f = new FormData(form);
   return { preset: f.get("preset"), port: f.get("port"), gain: num(f.get("gain"), "gain"),
-           frames: num(f.get("frames"), "trames"), ppm: num(f.get("ppm"), "correction d'horloge"),
-           pfa: Number(f.get("pfa")), norm: form.elements.norm.checked, freqs: f.get("freqs") };
+           frames: num(f.get("frames"), "périodes"), ppm: num(f.get("ppm"), "correction d'horloge"),
+           pfa: Number(f.get("pfa")), norm: form.elements.norm.checked, freqs: f.get("freqs"),
+           zc_group: f.get("zc_group") === null || f.get("zc_group").trim() === "" ? (form.elements.zc_group.disabled ? state.cfg.zc_group : null)
+                                                                                   : num(f.get("zc_group"), "groupe du ZC") };
 }
 
 function fillForm(cfg) {
@@ -77,7 +79,7 @@ function presetInfo() {
   $("preset-info").textContent = names.map((k) => {
     const p = presets[k];
     return (names.length > 1 ? `${modeName(k)} : ` : "") + `${(p.rate / 1e6).toFixed(2)} MSa/s, N ${p.n}, L ${p.l}, ` +
-      `trame ${p.frame_s * 1e3} ms, ${p.symbols} symboles repliés ; ${TESTED[p.tested] || p.tested}`;
+      `période repliée ${p.frame_s * 1e3} ms, ${p.symbols} symboles repliés ; ${TESTED[p.tested] || p.tested}`;
   }).join(" — ");
   // the frame count is for the first preset; the others fold for as long
   const t = Number(form.elements.frames.value) * presets[names[0]].frame_s;
@@ -162,17 +164,6 @@ $("stop").addEventListener("click", async () => {
 });
 $("clear").addEventListener("click", async () => { await api("/api/clear", {}); poll(); });
 $("dwell").addEventListener("click", () => dwell(Number($("dwell-freq").value.replace(",", ".")) * 1e6));
-$("zc-learn").addEventListener("click", async () => {
-  const hz = Number($("dwell-freq").value.replace(",", ".")) * 1e6;
-  if (!(hz > 0)) { msg("Indiquer la fréquence de la vidéo en MHz (drone en vol).", "err"); return; }
-  try {
-    msg(`Apprentissage du ZC à ${mhz(hz)} MHz…`);
-    const z = await api("/api/zc_learn", { freq: hz });
-    msg(`ZC appris : ${z.zc_bursts} rafales sur ${z.bursts}, séquences ${z.groups.join(", ")} ` +
-        `(gardée : ${z.chosen}), cohérence ${z.coherence.toFixed(2)}. Relancer la surveillance ou le balayage.`, "ok");
-    poll();
-  } catch (err) { msg("Apprentissage impossible : " + err.message, "err"); }
-});
 
 async function dwell(hz) {
   if (!(hz > 0)) { msg("Indiquer une fréquence en MHz.", "err"); return; }
@@ -288,8 +279,8 @@ function drawProfile() {
   if (last.adc_peak_dbfs > -1) warn.push("ADC saturé : baisser le gain");
   if (last.saturated) warn.push("profil saturé");
   if (last.bad_entries) warn.push(`${last.bad_entries} entrées illisibles`);
-  $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long d'une trame ; ` +
-    `${last.frames} trames, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB${last.norm ? ", normalisation par bloc" : ""}, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
+  $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long de la période repliée ; ` +
+    `${last.frames} périodes, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB${last.norm ? ", normalisation par bloc" : ""}, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
     `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; intégration ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s, ` +
     `durée totale ${fmt(last.run_s + last.read_s, 2)} s` +
     (warn.length ? ` — <span class="warn">${warn.join(", ")}</span>` : "");
@@ -389,6 +380,8 @@ async function poll() {
   if (!formLoaded) { fillForm(state.cfg); formLoaded = true; }
   form.elements.norm.disabled = !state.has_norm;
   form.elements.norm.title = state.has_norm ? "" : "absente de cette image FPGA";
+  form.elements.zc_group.disabled = !state.has_zc;
+  form.elements.zc_group.title = state.has_zc ? "" : "corrélateur absent de cette image FPGA";
   drawStatus(); drawOverview(); drawProfile(); drawTables();
 }
 

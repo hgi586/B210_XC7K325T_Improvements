@@ -1,21 +1,65 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Learn the Zadoff-Chu first symbol of the DJI O4 flight bursts from streamed
-samples, and turn it into the template of the FPGA correlator (zc_monitor.v,
-registers 128-136, docs/registers.md).
+"""Template of the FPGA's Zadoff-Chu correlator (zc_monitor.v, registers
+128-136, docs/registers.md) for the DJI O4 flight form.
 
-The flight form starts each burst with a boosted Zadoff-Chu symbol (15 kHz:
-1024 samples + 72 of cyclic prefix at 15.36 MSa/s) and repeats a symbol every
-0.5 ms slot. The bursts do not all use the same sequence (on the Mini 5 the
-bursts at the main position of the 5 ms grid share one, the others use two or
-three more), so the learning groups the first symbols by sequence (cyclic
-correlation, any shift) and keeps the most common one. The template as
-received includes the offset of the video centre from the LO, so it is
-re-centred (shifted in frequency) when the LO changes.
+The first symbol of the video bursts in flight (15 kHz: 1024 samples + 72 of
+cyclic prefix at 15.36 MSa/s) is a Zadoff-Chu sequence of length 601 on 601
+subcarriers, DC nulled, root q = floor(601 (group + 1) / 31 + 0.5). The group
+is 29 on the Mini 5, in flight as on the ground, at 2.4 GHz on four days and
+two sites. generate() makes it from the group alone; nothing is learned on
+site. Symbols later in the bursts use the same sequence, hence about 1700
+events per second on a flying drone.
+
+learn() is the older way, kept for a drone whose sequence does not follow this
+rule: it groups the first symbols found in streamed samples by sequence
+(cyclic correlation, any shift) and keeps the most common one. identify()
+tells which group is on the air.
 """
 import numpy as np
 
 N, CP = 1024, 72
+NZC = 601
+GROUPS = 30
+RATE = 15.36e6                              # N = 1024 at 15 kHz
+GROUP = 29                                  # Mini 5
+
+
+def root(group):
+    """root of the Zadoff-Chu of a group (0..29)"""
+    if not 0 <= int(group) < GROUPS:
+        raise ValueError(f"Zadoff-Chu group 0 to {GROUPS - 1}")
+    return int(np.floor(NZC * (int(group) + 1) / 31 + 0.5))
+
+
+def generate(group=GROUP):
+    """the body (1024 samples at 15.36 MSa/s, unit energy) of the first symbol of
+    a group, centred on 0 Hz"""
+    k = np.arange(NZC)
+    X = np.exp(1j * np.pi * root(group) * (k * (k + 1) % (2 * NZC)) / NZC)
+    X[NZC // 2] = 0
+    F = np.zeros(N, complex)
+    F[(k - NZC // 2) % N] = X
+    t = np.fft.ifft(F)
+    return t / np.linalg.norm(t)
+
+
+def identify(y, offset_hz=0.0):
+    """normalised correlation (0 to 1, best sample) of y with each group's symbol
+    received offset_hz from the centre: list of (level, group), best first.
+    y: samples at 15.36 MSa/s"""
+    y = np.asarray(y, np.complex128)
+    nf = 1 << int(np.ceil(np.log2(y.size + N)))
+    Y = np.fft.fft(y, nf)
+    e = np.cumsum(np.r_[0.0, np.abs(y) ** 2])
+    e = e[N:] - e[:-N]
+    e = np.maximum(e, 1e-3 * e.max())                   # silence between bursts: no division by noise
+    out = []
+    for g in range(GROUPS):
+        t = shift(generate(g), offset_hz, RATE)
+        c = np.abs(np.fft.ifft(Y * np.conj(np.fft.fft(t, nf)))[:e.size])
+        out.append((float(np.sqrt((c * c / e).max())), g))
+    return sorted(out, reverse=True)
 
 
 def burst_starts(y, fs, quiet_s=300e-6):
