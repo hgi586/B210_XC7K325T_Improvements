@@ -450,7 +450,7 @@ Same data as above, now with a 12-bit ADC, the exact `ofdmdet_core` arithmetic
 Flight form, -15, -20, -25 dB: linear 14, 5, 2 of 36; W = 64 or 128 with table 36,
 36, 34. No flight false alarm >= 1 x (max 1.00). White noise, floors -63 and
 -50 dBFS, weak signal: every variant within about 0.2 dB of linear in the
-ground form. No saturation. Window length, centring and the table matter
+ground form. No saturation. Window length (16 and 32 tested later give the same too: `fa_20261124/bn_short.jsonl`, O4 report C.5), centring and the table matter
 little; the gain is on busy channels, about none on 2417.5 and 2462.5 MHz
 (ground form, -15 dB). Not covered: multipath, real simultaneous reception.
 
