@@ -1,41 +1,49 @@
-# Finding a drone's video link with a folded cyclic-prefix detector in an open FPGA image
+# Finding a drone's video link by synchronous averaging of the cyclic prefix in an open FPGA image
 
 hgi586, November 2026. Code: https://github.com/hgi586/B210_XC7K325T_Improvements , branch `detect-cores`; FPGA image: release `detect-925eb6a`. GPL-3.0 (host) and LGPL-3.0 (FPGA).
 
 ## Abstract
 
-A drone's video link has to be found before anything can be said about it: which channel, which form, whether it is there at all. DJI's O4 link uses OFDM, and an OFDM symbol starts with a copy of its own end, the cyclic prefix. Correlating the samples with themselves one symbol later, and adding the result at the same place of the frame over many frames, finds the link without knowing its sequences. We built this fold into an open FPGA image for a B210-compatible board (Xilinx XC7K325T, AD9361, stock UHD), with the thresholds on the host. Making it hold up outside the lab took three more steps: a second numerology that the drone uses only in flight, a local threshold against Wi-Fi bursts, and a 64-sample power normalizer in front of the fold. A sign-only correlator on the Zadoff-Chu symbol that starts each flight burst gives a second, specific mark. The receiver only listens.
+A drone's video link has to be found before anything can be said about it: which channel, which form, whether it is there at all. DJI's O4 link uses OFDM, and an OFDM symbol starts with a copy of its own end, the cyclic prefix. Correlating the samples with themselves one symbol later, and averaging the result at the same place of the frame over many frames, finds the link without knowing its sequences. We built this synchronous average into an open FPGA image for a B210-compatible board (Xilinx XC7K325T, AD9361, stock UHD), with the thresholds on the host. Making it hold up outside the lab took three more steps: a second numerology that the drone uses only in flight, a local threshold against Wi-Fi bursts, and a 64-sample power normalizer in front of the average. A sign-only correlator on the Zadoff-Chu symbol that starts each flight burst gives a second, specific mark. The receiver only listens.
 
 ## 1. The receiver
 
 The board is a B210 clone built on a Kintex-7 XC7K325T: the vendor ports the Spartan-6 design of the Ettus B200 and leaves most of the larger FPGA unused. The open image keeps stock UHD and is loaded into the FPGA's RAM by UHD at every start (`fpga=` device argument), so trying it cannot brick a board. The detectors take the raw samples of the selected channel beside the normal receive path and talk to the host through UHD's user registers. The full image with the detectors uses 23 % of the LUTs, 33 % of the block RAMs and 30 % of the DSPs, and meets timing.
 
-## 2. The cyclic-prefix fold
+## 2. The cyclic-prefix detector: a synchronous average
 
-In CP-OFDM the last L samples of each symbol of N samples are sent again in front of it. Over those L samples, y[n] and y[n + N] carry the same signal, and their product has a mean that noise does not have [1]. For each sample the FPGA computes
+In CP-OFDM the last L samples of each symbol of N samples are sent again in front of it (Figure 1, panel 1). A sample of the prefix and the sample N later therefore carry the same signal, and the product of the two has a mean that noise does not have [1]. The detector works in three steps (Figure 1).
 
-```
-C[n] = sum over L of y[n - N] conj(y[n])
-E[n] = sum over L of |y[n - N]|^2 + |y[n]|^2
-```
-
-and adds them into a profile at the position of n in a period P, frame after frame, with the period corrected for the transmitter's clock error (-3.75 ppm between this receiver and the drone). One entry every 4 samples gives 9600 positions for a 2.5 ms frame at 15.36 MSa/s. The host reads the profile back, adds the K symbols of a burst (they are N + L samples apart and have the same phase, since one frequency offset applies to the whole link) and computes
+**In the FPGA, at every sample.** For each new sample y[n], multiply it by the conjugate of the sample N earlier, and keep the sum of the last L such products, with their energy:
 
 ```
-rho = |C_K| / (E_K / 2)
+C[n] = sum over i = 0 .. L-1 of y[n-i-N]* y[n-i]
+E[n] = sum over i = 0 .. L-1 of |y[n-i-N]|^2 + |y[n-i]|^2
 ```
 
-For a burst present at that position in every folded frame, rho estimates SNR / (SNR + 1); the receiver gain cancels, and so does the number of frames. On noise, rho is Rayleigh with a scale of about 1/sqrt(2M) for M independent products, so folding four times more frames halves the noise level. The threshold is an ordered-statistic CFAR: the noise scale comes from the 25 % quantile of rho over the period [2], which stays among noise positions while bursts fill less than three quarters of it.
+C[n] is largest when its window holds a whole prefix and its copy, that is at the end of each symbol. The peak is about L samples wide, so the FPGA keeps one value in 4 (step 4): a position every 0.26 us at 15.36 MSa/s, still 9 values across a peak of the ground form (L = 36).
 
-The detector needs nothing of the sequences or the data, only N, L and the period. On a recording of a DJI Mini 5 at 5.8 GHz whose video data symbols were 17 dB below the noise in their band, one second of folding (400 frames) placed the video at 1.7 times the threshold.
+**In the FPGA, frame after frame.** A frame of the ground form lasts 2.5 ms, 38,400 samples, hence 9600 positions. Each position adds its C and E to its own entry of a profile in block RAM, and does so again in the next frame, at the same place counted from the frame start; the frame period follows the transmitter's clock (-3.75 ppm between this receiver and the drone, so the period is not a whole number of samples). One second is 400 frames. This is a synchronous average, as used to bring out a periodic waveform buried in noise: the noise averages out, while the prefix peak, at the same place and with the same phase in every frame (one carrier offset for the whole link), adds up (panel 3). The FPGA keeps the sums; dividing them by the number of frames is not needed, since only their ratio is used below.
 
-The price is time: the profile goes back over USB in about 2.6 s for 9600 entries, which sets the speed of a sweep, not the one second of folding.
+**On the host.** The host reads the 9600 entries back and adds those of the K symbols of a burst, one symbol (N + L samples, 137 entries) apart, then computes
+
+```
+rho = |sum of C| / (sum of E / 2)
+```
+
+At the end of the first symbol the sum collects all K peaks (panel 4); one symbol earlier or later it collects K - 1, and so on, which leaves a comb of smaller peaks. For a burst present at that position in every averaged frame, rho estimates SNR / (SNR + 1). The receiver gain cancels, and so does the number of frames. On noise, rho is Rayleigh with a scale of about 1/sqrt(2M) for M independent products: four times more frames halve the noise level. The threshold is an ordered-statistic CFAR [2]: the noise scale comes from the 25 % quantile of rho over the frame, which stays among noise positions as long as bursts fill less than three quarters of it, and the threshold is 6.93 times that quantile for a false-alarm probability of 1e-6 per position.
+
+![Figure 1. The detector, step by step, on synthetic CP-OFDM scaled down for legibility (N = 64, L = 8, K = 4, burst at -6 dB SNR): one frame alone shows nothing, 200 averaged frames show the prefix peaks, the sum over the symbols gives rho.](average.png)
+
+The detector needs nothing of the sequences or the data, only N, L and the frame period. On a recording of a DJI Mini 5 at 5.8 GHz whose video data symbols were 17 dB below the noise in their band, one second (400 frames) placed the video at 1.7 times the threshold.
+
+The price is time: the profile goes back over USB in about 2.6 s for 9600 entries, which sets the speed of a sweep, more than the one second of averaging.
 
 ## 3. Two forms of one link
 
-The detector was first tuned on recordings of the drone on the ground: 30 kHz subcarrier spacing, one burst of 12 symbols per 2.5 ms frame. In the first test with the drone flying, that form was no longer there. In flight the Mini 5 sends an LTE-like form: 15 kHz spacing, symbols of 71.35 us, a 5 ms frame in which the video takes 53 symbols, or 40, or 3 then 39 (Figure 1). Folding over a 0.5 ms slot of 7 symbols finds it, with a profile five times shorter, hence faster to read. The two forms are mutually blind, so a sweep runs both.
+The detector was first tuned on recordings of the drone on the ground: 30 kHz subcarrier spacing, one burst of 12 symbols per 2.5 ms frame. In the first test with the drone flying, that form was no longer there. In flight the Mini 5 sends an LTE-like form: 15 kHz spacing, symbols of 71.35 us, a 5 ms frame in which the video takes 53 symbols, or 40, or 3 then 39 (Figure 2). Averaging over a 0.5 ms slot of 7 symbols finds it, with a profile five times shorter, hence faster to read. The two forms are mutually blind, so a sweep runs both.
 
-![Figure 1. The flight frame: 20 November 2026 recording at 61.44 MSa/s (top) and the layout measured on five recordings (bottom).](flight_frame.png)
+![Figure 2. The flight frame: 20 November 2026 recording at 61.44 MSa/s (top) and the layout measured on five recordings (bottom).](flight_frame.png)
 
 The recordings also show the rest of the link on the same frame clock: the controller's 0.80 ms bursts, 4.4 MHz wide, hopping from frame to frame, 4.10 ms into the frame; a 9 MHz burst of the drone on 2419.5 MHz at 2.90 ms, sent while the video pauses; and the Drone ID broadcast on 2414.5, 2429.5 and 2444.5 MHz [5, 6], which we detect but do not decode.
 
@@ -50,11 +58,11 @@ The CFAR threshold assumes the same noise at every position of the period. At 2.
 | flight, 2.4 GHz | 160 | 3 | 0 |
 | flight, 5.2 and 5.8 GHz | 390 | 5 | 0 |
 
-Two pitfalls appeared on the way. The number of symbol peaks grouped into a detection looked like evidence and was not: one outlier entry gives K peaks one symbol apart through the fold alone. And the requirement of the same carrier offset in half of the measurements was passed by a steady interferer.
+Two pitfalls appeared on the way. The number of symbol peaks grouped into a detection looked like evidence and was not: one outlier entry gives K peaks one symbol apart through the sum over the symbols alone. And the requirement of the same carrier offset in half of the measurements was passed by a steady interferer.
 
 **A local threshold.** Each position also gets a threshold from its neighbours within three symbols, leaving out the places where the burst's own peaks fall; a detection must pass both thresholds by 1.25 times and survive without its strongest symbol. Interference that stands out raises its own neighbours. In a second run with the criterion fixed beforehand, 1100 measurements gave no solid detection (largest 1.17 times). This acts after the sum, though: a drone already drowned under a burst stays drowned, and on a busy channel the threshold is too high everywhere.
 
-**Normalizing before the fold.** The detection theory of impulsive noise says the same thing in several ways: put a nonlinearity on each sample before the correlation instead of correcting the threshold after it [3, 4]. Lunden, Kassam and Koivunen replace each sample by its phase in a cyclic-correlation detector and obtain a false-alarm rate that does not depend on the noise law, for independent samples [4]. We compared five such nonlinearities on recorded interference with a real drone recording added at several levels (102 one-second windows without drone, 36 per level):
+**Normalizing before the average.** The detection theory of impulsive noise says the same thing in several ways: put a nonlinearity on each sample before the correlation instead of correcting the threshold after it [3, 4]. Lunden, Kassam and Koivunen replace each sample by its phase in a cyclic-correlation detector and obtain a false-alarm rate that does not depend on the noise law, for independent samples [4]. We compared five such nonlinearities on recorded interference with a real drone recording added at several levels (102 one-second windows without drone, 36 per level):
 
 | Processing, ground form | No drone, solid | Drone -5 dB | -10 dB | -15 dB |
 |---|---|---|---|---|
