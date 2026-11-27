@@ -4,52 +4,84 @@ hgi586, November 2026. Code: https://github.com/hgi586/B210_XC7K325T_Improvement
 
 ## Abstract
 
-A drone's video link has to be found before anything can be said about it: which channel, which form, whether it is there at all. DJI's O4 link uses OFDM, and an OFDM symbol starts with a copy of its own end, the cyclic prefix. Correlating the samples with themselves one symbol later, and averaging the result at the same place of the frame over many frames, finds the link without knowing its sequences. We built this synchronous average into an open FPGA image for a B210-compatible board (Xilinx XC7K325T, AD9361, stock UHD), with the thresholds on the host. Making it hold up outside the lab took three more steps: a second numerology that the drone uses only in flight, a local threshold against Wi-Fi bursts, and a 64-sample power normalizer in front of the average. A sign-only correlator on the Zadoff-Chu symbol that starts each flight burst gives a second, specific mark. The receiver only listens.
+A drone's video link has to be found before anything can be said about it: whether it is there, on which channel, in which form. DJI's O4 link uses OFDM, and an OFDM symbol starts with a copy of its own end, the cyclic prefix. Multiplying the samples by themselves one symbol later gives a peak at every symbol, and averaging that product at the same place of the frame over thousands of frames brings it out of the noise without knowing anything of the link's sequences. We built this synchronous average into an open FPGA image for a B210-compatible board (Xilinx XC7K325T, AD9361, stock UHD), with the thresholds on the host, and tuned it to the form the drone uses in flight. Making it hold up outside the lab took a local threshold and a 64-sample power normalizer against Wi-Fi bursts. A sign-only correlator on the Zadoff-Chu symbol that opens each flight frame gives a second, specific mark. The receiver only listens.
 
-## 1. The receiver
+## 1. The signal to find
+
+We describe the link from recordings: public ones of a DJI Mini 4 Pro and an Avata 2 (RFUAV dataset [7], 100 MSa/s), and our own of a DJI Mini 5 at 2.4 and 5.8 GHz (61.44 and 30.72 MSa/s), with the drone on the ground and in flight, on four days.
+
+**In flight** (Figure 1), the form that matters in practice, the Mini 5 sends an LTE-like signal: subcarriers 15 kHz apart, 9 MHz occupied in the 10 MHz mode, symbols of 71.35 us with a normal cyclic prefix, grouped by seven in slots of 0.5 ms. The link repeats every 5 ms (the flight frame). In each flight frame the video takes 53 symbols, or 40, or 3 then 39 after a pause; it is on about two thirds of the time. At 15.36 MSa/s a symbol is N = 1024 samples plus a prefix of L = 72 (80 for the first symbol of a slot).
+
+**On the ground**, motors off, the same drone sends a different form: 30 kHz spacing, one burst of 12 symbols per 2.5 ms frame (N = 512, L = 36). The Mini 4 Pro recordings, whose flight state is not given, show this 2.5 ms, 30 kHz form too. A detector tuned to one form does not see the other.
+
+The rest of the link shares the flight frame's clock: the controller's 0.80 ms bursts, 4.4 MHz wide, hopping from frame to frame, 4.10 ms into the frame; a 9 MHz burst of the drone on 2419.5 MHz, 2.90 ms into the frame, sent while the video pauses; and the Drone ID broadcast [5, 6] on 2414.5, 2429.5 and 2444.5 MHz, which we detect but do not decode. All channel centres sit on a raster of whole MHz plus 0.5.
+
+![Figure 1. The flight frame. Top: 15 ms of a recording of 20 November 2026, 61.44 MSa/s at 2438.5 MHz, video on 2439.5 MHz, controller and 9 MHz burst below it. Bottom: the layout, measured on five recordings.](flight_frame.png)
+
+## 2. A peak at every OFDM symbol
+
+The detector follows van de Beek, Sandell and Börjesson [1]. The prefix of a symbol and the end of the same symbol, N samples later, carry the same signal. So for each new sample y[n] the FPGA multiplies it by the conjugate of the sample N earlier, and keeps the sum of the last L such products, with their energy:
+
+```
+C[n] = sum for i = 0 .. L-1 of  conj(y[n-N-i]) * y[n-i]          (correlation)
+E[n] = sum for i = 0 .. L-1 of  |y[n-N-i]|^2 + |y[n-i]|^2       (energy of the same samples)
+```
+
+C measures how much the signal resembles itself N samples later, over a window of L samples. When the window covers exactly a prefix and its copy, that is when n reaches the end of a symbol, every term of the sum is |s|^2 times the same phase factor, and |C| peaks. E is the energy of the same samples: the ratio |C| / (E/2) is then a number between 0 and 1 that does not depend on the receiver gain (Section 3).
+
+The peak rises and falls over about L samples on each side (a triangle 2L wide), so it does not need every sample: the FPGA keeps one value in 4, a position every 0.26 us at 15.36 MSa/s, still 36 values across the peak in flight (18 on the ground). A slot of the flight form, 7680 samples, then gives 1920 positions; a 2.5 ms ground frame gives 9600.
+
+The detector needs only N, L and the length of the period it averages over, nothing of the sequences or the data.
+
+## 3. The noise of the product, and the synchronous average
+
+The product of the signal by itself has poor noise properties. With y = s + w (signal plus noise of powers S and W), one product is
+
+```
+conj(y[n-N]) y[n] = conj(s) s'  +  conj(s) w'  +  conj(w) s'  +  conj(w) w'
+```
+
+Inside a prefix only the first term has a mean, S times a phase factor. The other three have no mean but a large spread: about W for the noise-by-noise term alone, so at low SNR one product has a mean-to-spread ratio of only S / W, the SNR itself, not its square root as for a matched filter. The video data of a far drone at -17 dB SNR gives 0.02 per product; seeing it needs the mean of tens of thousands of products, far more than the L x K products of one burst (72 x 7 = 504 in flight).
+
+The products come from the averaging, at the same position, of many periods. Each position adds its C and E to its own entry of a profile in block RAM, again and again, one period after the other: a slot of 0.5 ms in flight (2000 per second), the 2.5 ms frame on the ground (400 per second). This is a synchronous average, the same method that brings out a periodic waveform buried in noise: the noise terms average out, while the prefix peak, at the same position and with the same phase in every period, adds up (Figure 2, panel 3). The FPGA keeps the sums; dividing them by the number of periods is not needed, since only their ratio is used.
+
+On the host, the profile is read back and the entries of the K symbols of a burst, one symbol apart (274 entries in flight), are added as well:
+
+```
+rho = | sum of C | / ( sum of E / 2 )
+```
+
+At the end of the first symbol of a burst the sum collects all K peaks; one symbol earlier or later it collects K - 1, and so on, which leaves a comb of smaller peaks (panel 4). For a burst present at that position in every averaged period, rho estimates S / (S + W): the gain cancels, and so do L, K and the number of periods. On noise alone rho follows a Rayleigh law of scale about 1/sqrt(2M) for M independent products. In flight one second gives M = 72 x 7 x 2000, about one million products, and a scale near 0.001 (on the ground-form recordings about half the products were independent: the channel filter correlates neighbouring samples). Four times more periods halve the noise.
+
+The threshold is an ordered-statistic CFAR [2]: the noise scale comes from the 25 % quantile of rho over the period, which stays among noise positions as long as bursts fill less than three quarters of it, and the threshold is 6.93 times that quantile for a false-alarm probability of 1e-6 per position. Measured in flight on a quiet channel it is 0.003 to 0.005.
+
+![Figure 2. The detector, step by step, on synthetic CP-OFDM scaled down for legibility (N = 64, L = 8, K = 4, burst at -6 dB SNR): one period alone shows nothing, 200 averaged periods show the prefix peaks, the sum over the symbols gives rho. In flight a burst fills the whole 0.5 ms slot, so the averaged slot is a comb of 7 peaks with no quiet part.](average.png)
+
+## 4. Why "synchronous", and what can break it
+
+Two errors of the receiver's clock against the drone's matter, and they behave very differently.
+
+**The carrier frequency offset** only turns the phase of C, by 2 pi f N / fs. As long as it does not change during the average, every period adds the same phase and nothing is lost: it does not need to be compensated, and the host reads it back from the phase of the summed C, modulo the subcarrier spacing (15 kHz in flight). A drift of the offset during the average does cost: half a radian over a run of one second takes about 1 kHz in flight, 0.4 ppm at 2.4 GHz, far more than the warm-up drift of a crystal oscillator.
+
+**The clock rate error** d moves the bursts along the profile. The drone's frame lasts (1 + d) times its nominal length when counted in the receiver's samples, so if the averaging period is wrong by d, a burst slides by d x fs x (run length) samples during the run: 15 samples per ppm in one second at 15.36 MSa/s. The peak is about L samples wide on each side, so the error must stay well under L/2 slid samples: about 2 ppm in flight (L = 72), 1 ppm on the ground (L = 36). The FPGA therefore averages over a period corrected by d (a fractional number of samples, 16 bits of fraction).
+
+How d is known:
+
+- **From the recordings**, by trying averaging periods: the best was between -4 and -3.5 ppm on all of them, and an error of 2 ppm costs about 7 % of rho in flight.
+- **From the carrier offset**: one crystal sets both the carrier and the sample clock in the AD9361, and presumably in the drone, so the offset is d times the carrier frequency (sign aside) when the channel is centred on the receiver's oscillator; it is known modulo the subcarrier spacing, 6 ppm at 2.4 GHz in flight, so a rough value is needed first. In flight at 2467.5 MHz the measured offset, -5.85 kHz modulo 15 kHz, gives -3.71 ppm; on the ground, +9.3 kHz modulo 30 kHz gives -3.77 ppm.
+- **The receiver's share**: most of it is this receiver's own oscillator, about 3.8 ppm off on the 5.8 GHz recordings; the drone's is small.
+
+It is not known in advance for another drone or another receiver. It becomes excessive when the guess is wrong by more than about 2 ppm in flight, for example with an unknown receiver whose crystal is a few ppm off, or a drone whose oscillator is. Then a search over d is needed: shorter runs (40 periods slide 1.5 samples per ppm), several values of d in turn, or the carrier offset of a strong detection used to set d for the next runs. Locking the board to its GPS removes the receiver's part. The movement of the drone matters little: 30 m/s is 0.1 ppm of Doppler and 0.1 us of delay change per second.
+
+## 5. The receiver
 
 The board is a B210 clone built on a Kintex-7 XC7K325T: the vendor ports the Spartan-6 design of the Ettus B200 and leaves most of the larger FPGA unused. The open image keeps stock UHD and is loaded into the FPGA's RAM by UHD at every start (`fpga=` device argument), so trying it cannot brick a board. The detectors take the raw samples of the selected channel beside the normal receive path and talk to the host through UHD's user registers. The full image with the detectors uses 23 % of the LUTs, 33 % of the block RAMs and 30 % of the DSPs, and meets timing.
 
-## 2. The cyclic-prefix detector: a synchronous average
+The profile goes back over USB through those registers: 0.5 s for the 1920 entries of the flight form, 2.6 s for the 9600 of the ground form. That, more than the one second of averaging, sets the speed of a sweep. On a recording of a Mini 5 at 5.8 GHz in the ground form, whose video data was 17 dB below the noise in its band, one second placed the video at 1.7 times the threshold. On flight recordings with white noise added, the drone is still detected with the noise 20 dB above the recording's mean power (1.8 to 2.2 times the threshold), not at 25 dB: a margin of about 50 dB at 87 m on a quiet channel.
 
-In CP-OFDM the last L samples of each symbol of N samples are sent again in front of it (Figure 1, panel 1). A sample of the prefix and the sample N later therefore carry the same signal, and the product of the two has a mean that noise does not have [1]. The detector works in three steps (Figure 1).
+## 6. When the noise is not noise
 
-**In the FPGA, at every sample.** For each new sample y[n], multiply it by the conjugate of the sample N earlier, and keep the sum of the last L such products, with their energy:
-
-```
-C[n] = sum over i = 0 .. L-1 of y[n-i-N]* y[n-i]
-E[n] = sum over i = 0 .. L-1 of |y[n-i-N]|^2 + |y[n-i]|^2
-```
-
-C[n] is largest when its window holds a whole prefix and its copy, that is at the end of each symbol. The peak is about L samples wide, so the FPGA keeps one value in 4 (step 4): a position every 0.26 us at 15.36 MSa/s, still 9 values across a peak of the ground form (L = 36).
-
-**In the FPGA, frame after frame.** A frame of the ground form lasts 2.5 ms, 38,400 samples, hence 9600 positions. Each position adds its C and E to its own entry of a profile in block RAM, and does so again in the next frame, at the same place counted from the frame start; the frame period follows the transmitter's clock (-3.75 ppm between this receiver and the drone, so the period is not a whole number of samples). One second is 400 frames. This is a synchronous average, as used to bring out a periodic waveform buried in noise: the noise averages out, while the prefix peak, at the same place and with the same phase in every frame (one carrier offset for the whole link), adds up (panel 3). The FPGA keeps the sums; dividing them by the number of frames is not needed, since only their ratio is used below.
-
-**On the host.** The host reads the 9600 entries back and adds those of the K symbols of a burst, one symbol (N + L samples, 137 entries) apart, then computes
-
-```
-rho = |sum of C| / (sum of E / 2)
-```
-
-At the end of the first symbol the sum collects all K peaks (panel 4); one symbol earlier or later it collects K - 1, and so on, which leaves a comb of smaller peaks. For a burst present at that position in every averaged frame, rho estimates SNR / (SNR + 1). The receiver gain cancels, and so does the number of frames. On noise, rho is Rayleigh with a scale of about 1/sqrt(2M) for M independent products: four times more frames halve the noise level. The threshold is an ordered-statistic CFAR [2]: the noise scale comes from the 25 % quantile of rho over the frame, which stays among noise positions as long as bursts fill less than three quarters of it, and the threshold is 6.93 times that quantile for a false-alarm probability of 1e-6 per position.
-
-![Figure 1. The detector, step by step, on synthetic CP-OFDM scaled down for legibility (N = 64, L = 8, K = 4, burst at -6 dB SNR): one frame alone shows nothing, 200 averaged frames show the prefix peaks, the sum over the symbols gives rho.](average.png)
-
-The detector needs nothing of the sequences or the data, only N, L and the frame period. On a recording of a DJI Mini 5 at 5.8 GHz whose video data symbols were 17 dB below the noise in their band, one second (400 frames) placed the video at 1.7 times the threshold.
-
-The price is time: the profile goes back over USB in about 2.6 s for 9600 entries, which sets the speed of a sweep, more than the one second of averaging.
-
-## 3. Two forms of one link
-
-The detector was first tuned on recordings of the drone on the ground: 30 kHz subcarrier spacing, one burst of 12 symbols per 2.5 ms frame. In the first test with the drone flying, that form was no longer there. In flight the Mini 5 sends an LTE-like form: 15 kHz spacing, symbols of 71.35 us, a 5 ms frame in which the video takes 53 symbols, or 40, or 3 then 39 (Figure 2). Averaging over a 0.5 ms slot of 7 symbols finds it, with a profile five times shorter, hence faster to read. The two forms are mutually blind, so a sweep runs both.
-
-![Figure 2. The flight frame: 20 November 2026 recording at 61.44 MSa/s (top) and the layout measured on five recordings (bottom).](flight_frame.png)
-
-The recordings also show the rest of the link on the same frame clock: the controller's 0.80 ms bursts, 4.4 MHz wide, hopping from frame to frame, 4.10 ms into the frame; a 9 MHz burst of the drone on 2419.5 MHz at 2.90 ms, sent while the video pauses; and the Drone ID broadcast on 2414.5, 2429.5 and 2444.5 MHz [5, 6], which we detect but do not decode.
-
-## 4. When the noise is not noise
-
-The CFAR threshold assumes the same noise at every position of the period. At 2.4 GHz a Wi-Fi burst is easily 40 dB above the noise, 10,000 times stronger: present in one frame of 400, it still decides C and E at the positions it covers. Nothing averages there, and rho is large with no cyclic prefix at all. With drone and controller off, 55 channels at 2.4, 5.2 and 5.8 GHz, ten passes of one second:
+The CFAR threshold assumes the same noise at every position of the period. At 2.4 GHz a Wi-Fi burst is easily 40 dB above the noise, 10,000 times stronger: present in one period of hundreds, it still decides C and E at the positions it covers. Nothing averages there, and rho is large with no cyclic prefix at all. With drone and controller off, 55 channels at 2.4, 5.2 and 5.8 GHz, ten passes of one second:
 
 | Form, band | Measurements | Over the threshold | Over twice the threshold |
 |---|---|---|---|
@@ -82,11 +114,11 @@ so a burst weighs by its duration, not its power. It loses about nothing in whit
 
 On the radio, on 2.4 GHz channels without a known drone, it lowered the median threshold from 0.061 to 0.011 (ground form) and from 0.028 to 0.0042 (flight form), and removed the crossings of the global threshold (55 to 1 of 96). With the drone flying on a quiet channel it changes almost nothing (36.8 against 32.7 times the threshold). Where the video was only partly in the sampled band, next to interference, it did: 1.9 against 27.9 times.
 
-## 5. A known symbol
+## 7. A known symbol
 
 The video burst that opens each flight frame starts with a Zadoff-Chu symbol of length 601, whose root follows from a group number. The Mini 5 uses group 29 in both forms. A 1024-tap correlator in the FPGA keeps only the signs of I and Q (four popcounts, no multiplier, about 12,700 LUTs) and counts the windows that match the template, generated on the host for the group and the local oscillator. On a flying Mini 5 it counts about 1700 events per second; without the drone, none or a few. Its events are bit-identical to the same correlation computed on the streamed samples (241 of 241). This mark is specific: the controller, near the receiver, also sends 15 kHz bursts, and its clock follows the drone's: on one of its channels in three, the carrier offset seen by the detector can equal the drone's.
 
-## 6. What is not done
+## 8. What is not done
 
 Range in the field is not measured yet: the margins come from recordings with noise added (about 50 dB at 87 m in flight, on a quiet channel), and the normalizer's gain on a busy channel has no distance attached. Everything was measured at one site, with one drone, mostly at 2.4 GHz and in the 10 MHz mode. The 61.44 MSa/s presets have not been tried with the normalizer, whose window then lasts only 1 us.
 
@@ -98,3 +130,4 @@ Range in the field is not measured yet: the margins come from recordings with no
 4. J. Lunden, S. A. Kassam, V. Koivunen, "Nonparametric Cyclic Correlation Based Detection for Cognitive Radio Systems", CrownCom 2008.
 5. N. Schiller et al., "Drone Security and the Mysterious Case of DJI's DroneID", NDSS 2023.
 6. C. Bender, "DJI drone IDs are not encrypted", arXiv:2207.10795, 2022.
+7. R. Shi et al., "RFUAV: A Benchmark Dataset for Unmanned Aerial Vehicle Detection and Identification", arXiv:2503.09033, 2025.

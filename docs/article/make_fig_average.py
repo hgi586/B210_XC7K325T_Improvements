@@ -56,7 +56,7 @@ gs = fig.add_gridspec(4, 1, height_ratios=[1.1, 1.0, 1.3, 1.0], hspace=0.95)
 
 # 1. one burst: the cyclic prefix and the lag-N product
 a = fig.add_subplot(gs[0])
-a.set_title("1  In each frame, a burst of K symbols. Each symbol starts with a copy\n    of its own end: the cyclic prefix, L samples",
+a.set_title("1  In each period, a burst of K symbols. Each symbol starts with a copy\n    of its own end: the cyclic prefix, L samples",
             loc="left", fontsize=9.5)
 for k in range(K):
     s = B0 + k * S
@@ -66,38 +66,38 @@ for k in range(K):
 a.annotate("", xy=(B0 + S - L / 2, 0.93), xytext=(B0 + L / 2, 0.93),
            arrowprops=dict(arrowstyle="<->", color=DARK, lw=1))
 a.text(B0 + S / 2, 1.0, "N samples apart: same signal", ha="center", va="bottom", fontsize=9)
-a.text(B0 + K * S + 8, 0.5, "symbol = L + N samples\nground: 36 + 512 (35.7 µs)\nflight: 72 + 1024 (71.4 µs)\nat 15.36 MSa/s",
+a.text(B0 + K * S + 8, 0.5, "symbol = L + N samples\nflight: 72 + 1024 (71.4 µs)\nground: 36 + 512 (35.7 µs)\nat 15.36 MSa/s",
        va="center", fontsize=8.5, color=DARK)
-a.set_xlim(0, FRAME); a.set_ylim(0, 1.35); a.set_yticks([]); a.set_xlabel("samples in the frame")
+a.set_xlim(0, FRAME); a.set_ylim(0, 1.35); a.set_yticks([]); a.set_xlabel("samples in the period")
 
 # 2. C over one frame, the positions kept
 b = fig.add_subplot(gs[1])
 b.set_title("2  FPGA, every sample n: C[n] = sum of the last L products y[n-N]* y[n],\n    E[n] = their energy; one value in 4 is kept (a position)", loc="left", fontsize=9.5)
 c0 = np.abs(CE[0][0]) / np.median(CE[0][1] / 2)
-b.plot(np.arange(FRAME), c0, color=GREY, lw=0.8, label="|C| / E, one frame: lost in the noise")
+b.plot(np.arange(FRAME), c0, color=GREY, lw=0.8, label="|C| / E, one period: lost in the noise")
 b.plot(pos, c0[pos], ".", color=DARK, ms=2.5, label="positions kept (every 4 samples, 0.26 µs)")
 for k in range(K):
     b.axvline(B0 + k * S + S - 1, color=ORANGE, lw=0.8, ls=":")
 b.set_xlim(0, FRAME); b.set_yticks([]); b.legend(loc="upper right", fontsize=8, frameon=False)
-b.set_xlabel("samples in the frame (dotted: end of each symbol, where C peaks)")
+b.set_xlabel("samples in the period (dotted: end of each symbol, where C peaks)")
 
 # 3. synchronous average over the frames
 c = fig.add_subplot(gs[2])
-c.set_title("3  FPGA, frame after frame: each position adds its C and E to its own\n    entry of the profile (synchronous average)", loc="left", fontsize=9.5)
+c.set_title("3  FPGA, period after period: each position adds its C and E to its own\n    entry of the profile (synchronous average)", loc="left", fontsize=9.5)
 for i in range(6):
     off = 5.2 - i * 0.62
     r = np.abs(CE[i][0][pos]) / np.median(CE[i][1][pos] / 2)
     c.plot(pos, off + 0.5 * r / r.max(), color=GREY, lw=0.6)
-    c.text(-8, off + 0.2, f"frame {i + 1}", ha="right", fontsize=7.5, color=GREY)
+    c.text(-8, off + 0.2, f"period {i + 1}", ha="right", fontsize=7.5, color=GREY)
 c.text(-8, 1.55, "...", ha="right", fontsize=9, color=GREY)
 c.plot(pos, 0.1 + 1.25 * rhoF / rhoF.max(), color=BLUE, lw=1.3)
-c.text(-8, 0.35, f"profile\n({F} frames)", ha="right", fontsize=8, color=BLUE)
+c.text(-8, 0.35, f"profile\n({F} periods)", ha="right", fontsize=8, color=BLUE)
 for k in range(K):
     c.axvline(B0 + k * S + S - 1, color=ORANGE, lw=0.8, ls=":")
 c.annotate("", xy=(FRAME * 0.78, 1.2), xytext=(FRAME * 0.78, 2.1), arrowprops=dict(arrowstyle="->", color=BLUE))
 c.text(FRAME * 0.79, 1.65, "noise averages out,\nprefix peaks add up", fontsize=8, va="center", color=BLUE)
 c.set_xlim(-60, FRAME); c.set_ylim(0, 5.9); c.set_yticks([])
-c.set_xlabel("samples in the frame.  Ground form: 2.5 ms frame = 38 400 samples\n= 9600 entries, averaged over 400 frames (1 s)")
+c.set_xlabel("samples in the period.  Flight form: 0.5 ms slot = 7680 samples = 1920 entries,\n2000 slots in 1 s (ground form: 2.5 ms frame, 9600 entries, 400 frames)")
 
 # 4. host: add the K symbols, threshold
 d = fig.add_subplot(gs[3])
@@ -108,7 +108,7 @@ d.axvline(B0 + S - 1, color=ORANGE, lw=0.8, ls=":")
 d.annotate("end of the first symbol:\nall K peaks in one", xy=(B0 + S - 1, rhoK.max()), xytext=(B0 + 30, rhoK.max() * 0.5),
            fontsize=8, arrowprops=dict(arrowstyle="->", color=DARK))
 d.set_xlim(0, FRAME); d.set_ylim(0, rhoK.max() * 1.45); d.set_yticks([]); d.legend(loc="upper right", fontsize=8, frameon=False)
-d.set_xlabel("samples in the frame.  Ground form: K = 12 symbols, 137 entries apart;\nflight form: K = 7, 274 entries apart, 0.5 ms slot = 1920 entries")
+d.set_xlabel("samples in the period.  Flight form: K = 7 symbols, 274 entries apart\n(ground form: K = 12, 137 entries apart)")
 fig.text(0.01, 0.0, f"Synthetic CP-OFDM, scaled down (N = {N}, L = {L}, K = {K}, a position every {STEP} samples,\n"
          f"burst at -6 dB SNR); the labels give the real values.", fontsize=7.5, color=GREY)
 plt.savefig("average.png", dpi=110, bbox_inches="tight")
