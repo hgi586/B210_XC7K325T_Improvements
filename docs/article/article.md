@@ -132,4 +132,4 @@ Range in the field is not measured yet, and the normalizer's gain on a busy chan
 6. C. Bender, "DJI drone IDs are not encrypted", arXiv:2207.10795, 2022.
 7. R. Shi et al., "RFUAV: A Benchmark Dataset for Unmanned Aerial Vehicle Detection and Identification", arXiv:2503.09033, 2025.
 8. R. Tandra, A. Sahai, "SNR Walls for Signal Detection", IEEE Journal of Selected Topics in Signal Processing 2(1):4-17, 2008.
-9. Claude (Anthropic) and hgi586, "OcuSync 4 detection: findings and proposed FPGA detector", detection report, revision 3, November 2026; to be published in the repository above.
+9. Claude (Anthropic) and hgi586, "OcuSync 4 detection: findings and proposed FPGA detector", detection report, revision 4, November 2026, in `docs/o4-report` of the repository above.
