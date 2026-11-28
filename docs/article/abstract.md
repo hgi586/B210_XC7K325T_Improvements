@@ -2,11 +2,11 @@
 
 ## Title
 
-Finding a drone's video link by synchronous averaging of the cyclic prefix in an open FPGA image
+Finding a drone's digital video link by synchronous averaging of the cyclic prefix in an open FPGA image
 
 ## Abstract (short)
 
-DJI drones send their video with OFDM, and every OFDM symbol carries its cyclic prefix: a copy of its own end. Multiplying the received samples by themselves one symbol later gives a peak at every symbol; averaging that product at the same place of the frame over thousands of frames inside the FPGA brings it out of the noise, without knowing anything else about the link. This work shows such a detector, built into an open FPGA image for a B210-compatible board (Kintex-7 and AD9361, stock UHD), tuned to the form the drone uses in flight, and what it took to make it hold up outside the lab: Wi-Fi bursts that faked detections, and a 64-sample normalizer that fixed them. Receive only, GPL and LGPL.
+DJI drones send their digital video with OFDM, and every OFDM symbol carries its cyclic prefix: a copy of its own end. Multiplying the received samples by themselves one symbol later gives a peak at every symbol; averaging that product at the same place of the frame over thousands of frames inside the FPGA brings it out of the noise. It requires only the FFT length, the cyclic prefix length, the period at which the bursts repeat and the channel's centre frequency: no known synchronization sequence, and no demodulation of the data. This work shows such a detector, built into an open FPGA image for a B210-compatible board (Kintex-7 and AD9361, stock UHD), tuned to the form the drone uses in flight, and what it took to make it hold up outside the lab: Wi-Fi bursts that faked detections, and a 64-sample normalizer that fixed them. Receive only, GPL and LGPL.
 
 ## Description
 
