@@ -1,6 +1,6 @@
 # OcuSync 4 detection: findings and proposed FPGA detector
 
-Date: 2026-11-28 (revision 4; revision 3: 2026-11-25; revision 2: 2026-11-15). Platform: B210-class SDR (Kintex-7 XC7K325T + AD9361); captures at 61.44 and 30.72 MSa/s, detectors at 15.36 MSa/s; host with UHD.
+Date: 2026-11-28 (revision 4; revision 3: 2026-11-25; revision 2: 2026-11-15). Platform: B210-class SDR (Kintex-7 XC7K325T + AD9361); captures at 61.44 and 30.72 MSa/s, detectors at 15.36 MSa/s; host with UHD. Authors: Claude (Anthropic, Claude Opus 5.5) and hgi586. Licence of this report, text and figures: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
 
 Changes since revision 3: what was built and run on the radio is stated, next to what was proposed (summary; section 5, "What was built"; sections 5.1, 6, 7 and 9). The cyclic-prefix detector exists in two versions, the RFNoC block of rfnoc-ofdmdet and the core of the B210 clone's image; Appendix B now tells their host chains apart (new B.6). Measured resources and timing of the built cores (section 6). Open points updated. The detector code and FPGA image are published (Files). The "folding period" is now called the averaging period. Appendix A: the exact SNR of one product. Appendix D: how the parameters of an unknown link were found, and with which programs: first a blind search on the RFUAV recordings (D.1), then the Mini 5 (D.2).
 

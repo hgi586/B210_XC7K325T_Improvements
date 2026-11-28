@@ -594,3 +594,5 @@ threshold) appeared at 0 dB.
 
 Not tested yet: the TRX ports with a signal (they show the same noise level),
 a real drone, the 20 and 40 MHz presets and LTE with signals.
+
+This document is licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).

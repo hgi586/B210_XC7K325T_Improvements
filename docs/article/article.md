@@ -1,6 +1,6 @@
 # Finding a drone's digital video link by synchronous averaging of the cyclic prefix in an open FPGA image
 
-Claude (Anthropic, Claude Opus 5.5) and hgi586, November 2026. Code: https://github.com/hgi586/B210_XC7K325T_Improvements , branch `detect-cores`; FPGA image: release `detect-925eb6a`. GPL-3.0 (host) and LGPL-3.0 (FPGA).
+Claude (Anthropic, Claude Opus 5.5) and hgi586, November 2026. Code: https://github.com/hgi586/B210_XC7K325T_Improvements , branch `detect-cores`; FPGA image: release `detect-925eb6a`. GPL-3.0 (host), LGPL-3.0 (FPGA); text and figures CC-BY-4.0.
 
 ## Abstract
 

@@ -11,7 +11,9 @@ wideband filter profiles, and a transmit chain that no longer wraps at full
 scale.
 
 Free and open: FPGA code is LGPL-3.0-or-later (Ettus headers intact), host
-tools are GPL-3.0.
+tools are GPL-3.0. The documentation of the detectors (`docs/detect-web.md`,
+`docs/o4-report`, `docs/article`: text, figures and slides) is CC-BY-4.0
+(https://creativecommons.org/licenses/by/4.0/).
 
 **Nothing is flashed.** UHD loads the FPGA image over USB every time it opens
 the board (`--args "type=b200,fpga=/path/to/image.bin"`). Trying this image
@@ -167,7 +169,9 @@ Full instructions: `docs/user-guide.md`. Register map: `docs/registers.md`.
 
 - Stock UHD wherever possible; host-side changes kept small and upstreamable.
 - All work original. FPGA code stays LGPL-3.0-or-later with the Ettus
-  copyright headers intact; host code is GPL-3.0.
+  copyright headers intact; host code is GPL-3.0; the detector
+  documentation is CC-BY-4.0, and the scripts that draw its figures and
+  slides are GPL-3.0-or-later like the other host code.
 - Measure first: every change in this image was verified in simulation and on
   hardware, and the limitations above are what has *not* been verified yet.
 

@@ -371,7 +371,8 @@ cb.adjustments[0] = 0.06
 text(sl, 8.55, 1.7, 4.0, 3.7, [[("Code and FPGA image", {"bold": True, "size": 20, "font": HEAD})],
                               [("github.com/hgi586/", {"color": ORANGE}), ("B210_XC7K325T_Improvements", {"color": ORANGE})],
                               [("branch detect-cores", {})], [("release detect-925eb6a", {})],
-                              [("GPL-3.0 (host), LGPL-3.0 (FPGA)", {"size": 14, "color": RGBColor(0x9F, 0xB0, 0xBC)})]],
+                              [("GPL-3.0 (host), LGPL-3.0 (FPGA)", {"size": 14, "color": RGBColor(0x9F, 0xB0, 0xBC)})],
+                              [("Documentation and slides: CC-BY-4.0", {"size": 14, "color": RGBColor(0x9F, 0xB0, 0xBC)})]],
      size=17, color=WHITE, space=10)
 text(sl, 0.6, 5.9, 12.1, 0.8, "Questions?", size=36, font=HEAD, bold=True, color=ORANGE)
 

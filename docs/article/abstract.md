@@ -6,7 +6,7 @@ Finding a drone's digital video link by synchronous averaging of the cyclic pref
 
 ## Abstract (short)
 
-DJI drones send their digital video with OFDM, and every OFDM symbol carries its cyclic prefix: a copy of its own end. Multiplying the received samples by themselves one symbol later gives a peak at every symbol; averaging that product at the same place of the frame over thousands of frames inside the FPGA brings it out of the noise. It requires only the FFT length, the cyclic prefix length, the period at which the bursts repeat and the channel's centre frequency, which can be found blind on a recording: no known synchronization sequence, and no demodulation of the data. This work shows such a detector, built into an open FPGA image for a B210-compatible board (Kintex-7 and AD9361, stock UHD), tuned to the form the drone uses in flight, and what it took to make it hold up outside the lab: Wi-Fi bursts that crossed the threshold, and a normalizer in front of the average that removed them. Receive only, GPL and LGPL.
+DJI drones send their digital video with OFDM, and every OFDM symbol carries its cyclic prefix: a copy of its own end. Multiplying the received samples by themselves one symbol later gives a peak at every symbol; averaging that product at the same place of the frame over thousands of frames inside the FPGA brings it out of the noise. It requires only the FFT length, the cyclic prefix length, the period at which the bursts repeat and the channel's centre frequency, which can be found blind on a recording: no known synchronization sequence, and no demodulation of the data. This work shows such a detector, built into an open FPGA image for a B210-compatible board (Kintex-7 and AD9361, stock UHD), tuned to the form the drone uses in flight, and what it took to make it hold up outside the lab: Wi-Fi bursts that crossed the threshold, and a normalizer in front of the average that removed them. Receive only; GPL and LGPL code, CC-BY documentation.
 
 ## Description
 
@@ -21,4 +21,4 @@ What is measured and what is not yet: the range in the field, other sites and dr
 
 ## Authors and licences
 
-Authors: Claude (Anthropic, Claude Opus 5.5) and hgi586. Code: https://github.com/hgi586/B210_XC7K325T_Improvements/tree/detect-cores , image: release detect-925eb6a, detection report: docs/o4-report. Receive only; the Drone ID broadcast is detected but its content is not decoded.
+Authors: Claude (Anthropic, Claude Opus 5.5) and hgi586. Code: https://github.com/hgi586/B210_XC7K325T_Improvements/tree/detect-cores , image: release detect-925eb6a, detection report: docs/o4-report. Licences: FPGA code LGPL-3.0-or-later, host software GPL-3.0-or-later, documentation (article, report, slides) CC-BY-4.0. Receive only; the Drone ID broadcast is detected but its content is not decoded.
