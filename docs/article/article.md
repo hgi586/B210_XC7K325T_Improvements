@@ -8,7 +8,7 @@ A drone's digital video link has to be found before anything can be said about i
 
 ## 1. The signal to find
 
-We describe the link from recordings: public ones of a DJI Mini 4 Pro and an Avata 2 (RFUAV dataset [7], 100 MSa/s), and our own of a DJI Mini 5 at 2.4 and 5.8 GHz (61.44 and 30.72 MSa/s), with the drone on the ground and in flight.
+We describe the link from recordings: public ones of a DJI Mini 4 Pro and an Avata 2 (RFUAV dataset [7], 100 MSa/s), and our own of a DJI Mini 5 at 2.4 and 5.8 GHz (61.44 and 30.72 MSa/s), with the drone on the ground and in flight. The detection report [9] gives the details.
 
 **In flight** (Figure 1), the form that matters in practice, the Mini 5 sends an LTE-like signal: subcarriers 15 kHz apart, 9 MHz occupied in the 10 MHz mode, symbols of 71.35 us with a normal cyclic prefix, grouped by seven in slots of 0.5 ms. The link repeats every 5 ms (the flight frame, ten slots). In each flight frame the video takes 53 symbols, or 40, or 3 then 39 after a pause; it is on about two thirds of the time. A video burst therefore spans several slots, but the detector averages over the 0.5 ms slot (Section 3), so within one averaging period it sees K = 7 symbols: K is the number of symbols the detector adds up, not the length of a burst. At 15.36 MSa/s a symbol is N = 1024 samples plus a prefix of L = 72 (80 for the first symbol of a slot).
 
@@ -31,7 +31,7 @@ C measures how much the signal resembles itself N samples later, over a window o
 
 The peak rises and falls over about L samples on each side (a triangle 2L wide), so it does not need every sample: the FPGA keeps one value in 4, a position every 0.26 us at 15.36 MSa/s, still 36 values across the peak in flight (18 on the ground). A slot of the flight form, 7680 samples, then gives 1920 positions; a 2.5 ms ground frame gives 9600.
 
-The detector needs only N, L, K, the period at which the bursts repeat (the 0.5 ms slot in flight, the 2.5 ms frame on the ground) and the centre frequency of the channel. It needs no known sequence, such as the synchronization symbols or pilots that a receiver correlates against (the Zadoff-Chu symbol of Section 7 is one), and it does not demodulate the data, the video carried by the other symbols.
+The detector needs only N, L, K, the period at which the bursts repeat (the 0.5 ms slot in flight, the 2.5 ms frame on the ground) and the centre frequency of the channel. It needs no known sequence, such as the synchronization symbols or pilots that a receiver correlates against (the Zadoff-Chu symbol of Section 7 is one), and it does not demodulate the data, the video carried by the other symbols. When these parameters are not known, they have to be found first, on a recording: the centre from the averaged spectrum, the subcarrier spacing (hence N and L) from the prefix correlation of single bursts tried at the candidate spacings, the period from the intervals between bursts, and the clock correction by repeating the average over a range of periods. We did this for the Mini 5 with offline analysis scripts, described in the detection report [9]; a scan over arbitrary N and L is not written.
 
 ## 3. The noise of the product, and the synchronous average
 
@@ -120,7 +120,7 @@ It confirms, it does not extend the range. Each event is decided on one symbol, 
 
 ## 8. What is not done
 
-Range in the field is not measured yet: the margins come from recordings with noise added (about 50 dB at 87 m in flight, on a quiet channel), and the normalizer's gain on a busy channel has no distance attached. Everything was measured at one site, with one drone, mostly at 2.4 GHz and in the 10 MHz mode. The 61.44 MSa/s presets have not been tried with the normalizer, whose window then lasts only 1 us. The Zadoff-Chu correlation is not averaged: averaging it synchronously over the slots, like the prefix, is the obvious way to make the known symbol help in more noise, and is not built.
+Range in the field is not measured yet, and the normalizer's gain on a busy channel has no distance attached. Everything was measured at one site, with one drone, mostly at 2.4 GHz and in the 10 MHz mode. The 61.44 MSa/s presets have not been tried with the normalizer, whose window then lasts only 1 us. The Zadoff-Chu correlation is not averaged: averaging it synchronously over the slots, like the prefix, is the obvious way to make the known symbol help in more noise, and is not built.
 
 ## References
 
@@ -132,3 +132,4 @@ Range in the field is not measured yet: the margins come from recordings with no
 6. C. Bender, "DJI drone IDs are not encrypted", arXiv:2207.10795, 2022.
 7. R. Shi et al., "RFUAV: A Benchmark Dataset for Unmanned Aerial Vehicle Detection and Identification", arXiv:2503.09033, 2025.
 8. R. Tandra, A. Sahai, "SNR Walls for Signal Detection", IEEE Journal of Selected Topics in Signal Processing 2(1):4-17, 2008.
+9. Claude (Anthropic) and hgi586, "OcuSync 4 detection: findings and proposed FPGA detector", detection report, revision 3, November 2026; to be published in the repository above.
