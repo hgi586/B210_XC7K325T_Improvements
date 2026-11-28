@@ -358,12 +358,12 @@ text(sl, 0.85, 5.45, 11.7, 1.2, [[("It confirms, it does not extend the range: "
 # 10. Not done, links -------------------------------------------------------------
 sl = page(10, "What is not done yet", dark=True, notes=(
     "Range in the field is not measured. One site, one drone, mostly 2.4 GHz and the 10 MHz mode. Unknown "
-    "links: our scripts try 15 and 30 kHz only; a scan over any N and L is not written. The Zadoff-Chu count "
+    "links: N, L and the period are found blind, but offline, on a strong recording; the FPGA does not search them. The Zadoff-Chu count "
     "is not averaged. Everything is public: branch detect-cores and the FPGA image in the release. Questions."))
 bullets(sl, 0.6, 1.5, 7.2, 4.0, [
     [("Range in the field: ", {"bold": True}), ("not measured yet", {})],
     [("One site, one drone: ", {"bold": True}), ("mostly 2.4 GHz, 10 MHz mode", {})],
-    [("Unknown links: ", {"bold": True}), ("spacings 15 and 30 kHz only; a scan over any N and L is not written", {})],
+    [("Unknown links: ", {"bold": True}), ("N, L and period found offline, on a strong recording, not live", {})],
     [("Zadoff-Chu count: ", {"bold": True}), ("not averaged", {})],
     [("Receive only.", {"bold": True})]], size=19, color=WHITE)
 cb = box(sl, 8.3, 1.5, 4.45, 4.0, fill=RGBColor(0x22, 0x36, 0x44), shape=MSO_SHAPE.ROUNDED_RECTANGLE)
