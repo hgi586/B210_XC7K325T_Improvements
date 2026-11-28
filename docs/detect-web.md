@@ -3,12 +3,12 @@
 A receive-only host program for the detector image (`detect_monitor.v`,
 registers 96–117 in `registers.md`). It tunes the radio over a list of
 frequencies, runs the FPGA's cyclic-prefix detector (`ofdmdet_core`) for a
-number of folding periods at each one, reads the profile back over USB and shows
+number of averaging periods at each one, reads the profile back over USB and shows
 what it found in a web page.
 
 Two periods of the link and one of the detector must not be confused: the **ground
 frame** (2.5 ms, 30 kHz spacing, drone on the ground), the **flight frame** (5 ms, 15 kHz)
-and the **folding period** over which the FPGA adds up the correlation (the ground frame
+and the **averaging period** over which the FPGA adds up the correlation (the ground frame
 for `o4_10`, the 0.5 ms flight slot for `o4_vol`, the registers' PERIOD).
 
 | File | Contents |
@@ -59,7 +59,7 @@ the run; in the ground mode also the SNR and the clock error estimated from the
 carrier offset (burst centred on the LO). `--preset` (default `o4_both`: each
 step runs the flight form `[vol]` then the ground form `[sol]`; `o4_vol` or
 `o4_10` for one only) and `--seconds` (default 1 per form: 2000 slots in
-flight, 400 ground frames on the ground) set the numerology and the fold. `--fake`
+flight, 400 ground frames on the ground) set the numerology and the averaging time. `--fake`
 runs without a radio (synthetic results, `fake_radio.py`), for testing.
 
 The `[vol]` lines of `watch`, `sweep` and `attn` end with the event count of the FPGA's
@@ -134,7 +134,7 @@ results; only the frequencies of the present list are shown):
 * **Entrée du B210**: RX1, RX2 (default), TRX1 or TRX2 in reception. RX1/TRX1
   are UHD channel 0, RX2/TRX2 channel 1; the detector takes the slot of the
   same channel.
-* **Gain RX**, **Périodes repliées** (folding periods added up by the FPGA per dwell,
+* **Gain RX**, **Périodes moyennées** (averaging periods added up by the FPGA per dwell,
   default 2000 = 1 s of 0.5 ms flight slots, 400 for the 2.5 ms ground frame), **Correction d'horloge** (ppm,
   below), **Fausses alarmes** (CFAR false-alarm probability per profile
   position, default 1e-6).
@@ -156,14 +156,14 @@ Display:
 
 * **Vue d'ensemble**: per frequency, the best peak over its threshold (log
   scale; red = detection). Click a bar to watch that frequency.
-* **Dernière mesure**: the folded rho along one folding period and the threshold (per
+* **Dernière mesure**: rho, summed over the K symbols, along one averaging period and the threshold (per
   position: the higher of the global and the local one), with
   the dwell's noise level, ADC peak and timings. Warnings for ADC overload,
   profile saturation and unreadable entries.
 * **Observations**: the latest dwell at each frequency: detection, rho, peak
   over threshold, SNR, signal and noise level, ADC peak, carrier offset.
 * **Détections**: every detection, newest first, with its position in the
-  folding period and its reliability (solide / douteuse, see below). For the DJI presets,
+  averaging period and its reliability (solide / douteuse, see below). For the DJI presets,
   two bursts 2007.6 µs apart are labelled video (drone) and controller. Which
   of the two is which was inferred with both ends on, not checked with only one
   on: see "Reliability" below.
@@ -177,41 +177,41 @@ MHz preset), so 2.3 dB below the SNR in the 9 MHz the O4 video occupies.
 1. Tune (`set_rx_freq`), wait 30 ms (LO lock; the AD9361 DC tracking settles
    in about 5 ms after a retune of less than 100 MHz, see technical-notes).
 2. Levels over 50 ms: pwrdet average and peak power, ADC monitor peak.
-3. SHIFT: the smallest that keeps an entry below 2^30 if every folding period carried
+3. SHIFT: the smallest that keeps an entry below 2^30 if every averaging period carried
    the measured peak power over the whole L window (about 10 dB of headroom
    over a burst's average power). If the run still saturates, it is repeated
    with SHIFT + 3.
-4. ofdmdet run: N, L, the folding period corrected by the ppm setting
+4. ofdmdet run: N, L, the averaging period corrected by the ppm setting
    (PERIOD_INT + PERIOD_FRAC / 65536 samples), STEP, PROFILE_LEN, the number of
-   folding periods.
+   averaging periods.
 5. Profile readout: 9600 entries × (1 write + 2 reads) over USB, about 2.6 s.
    This, not the acquisition, sets the sweep speed: one dwell of 400 ground frames of
    2.5 ms takes about 3.7 s, a sweep of both DJI bands (42 frequencies) about
    2.6 min.
 6. Host chain (`analyse()`): the same steps as rfnoc-ofdmdet
-   `sim/host_chain.py` (fold over K symbols, ordered-statistic CFAR, grouping
+   `sim/host_chain.py` (sum over K symbols, ordered-statistic CFAR, grouping
    of spikes whole symbols apart), with two additions:
-   * **Stationary part removed.** Before the fold, the complex median of C
-     over the folding period is subtracted from every entry. A tone or DC residue in the
-     band gives the same lag-N correlation at every position; folded over
+   * **Stationary part removed.** Before the sum over the symbols, the complex median of C
+     over the averaging period is subtracted from every entry. A tone or DC residue in the
+     band gives the same lag-N correlation at every position; averaged over
      hundreds of periods it does not average out, and since the CFAR assumes a
      zero-mean statistic it raised the threshold about 12-fold (0.13 instead of
      0.011 at 400 ground frames on the loop). This is what the "spurs notched" test of
      the DC tracking study measured on streamed samples (the ±1 MHz pair and
      the near-DC hump), done here on the profile. Bursts cover less than half
      the ground frame, so the median does not see them.
-   * **Self-masking.** A strong burst leaves partial-fold peaks inside its own
+   * **Self-masking.** A strong burst leaves partial-sum peaks inside its own
      K symbols; detections that start within K symbols (+10 µs) of a stronger
      one are dropped. The DJI controller burst is 492 µs or more from the video,
      outside the mask.
 
-   SNR: from rho (S / (S + N) for a burst present in every folded period) on
+   SNR: from rho (S / (S + N) for a burst present in every averaged period) on
    weak bursts, from the energy excess over the median above +3 dB, where rho
    levels off near 0.95.
 
 ## Clock correction (ppm)
 
-The FPGA folds at a fixed period. The transmitter's ground frame, counted in
+The FPGA averages at a fixed period. The transmitter's ground frame, counted in
 this receiver's samples, is (1 + d) × 2.5 ms, d the relative clock error. Over
 400 ground frames, 1 ppm of error smears a burst by 15 samples (the CP window is 36),
 so d must be known within about ±0.5 ppm. The default −3.75 ppm is what all
@@ -232,7 +232,7 @@ own link, so the form can only change with the drone's geometry or channel;
 sweeping both covers either case. `server.py --fake` runs the page without a
 radio.
 
-| Preset | Rate (MSa/s) | N | L | Folding period | K | Step (MHz) | Tested |
+| Preset | Rate (MSa/s) | N | L | Averaging period | K | Step (MHz) | Tested |
 |---|---|---|---|---|---|---|---|
 | DJI O4 in flight 10 MHz (default, `o4_vol`) | 15.36 | 1024 | 72 | 0.5 ms slot | 7 | 5 | Mini 5 in flight, park captures (below) |
 | DJI O4 in flight 20 MHz (`o4_vol_20`) | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | assumed: 20 MHz flight mode not captured |
@@ -244,7 +244,7 @@ radio.
 | LTE 20 MHz | 30.72 | 2048 | 144 | 0.5 ms slot | 7 | 9 | no |
 
 LTE: the first symbol of each slot has a longer CP (by 8 samples at 15.36
-MSa/s), so the 7-symbol fold is off by 2 entries on that symbol. All presets
+MSa/s), so the sum over the 7 symbols is off by 2 entries on that symbol. All presets
 run on the radio without errors and without detections on the terminated loop
 (1 s dwells at 2440 MHz).
 
@@ -265,7 +265,7 @@ the RC 2; captures `parc_20261120_1241`, analysis scripts in
 All the Mini 5 captures the ground presets were designed on show the ground
 form. In flight the video level was 16 dB higher, yet the ground preset lost
 it, which is what limited the range on 2026-11-19 too. The flight form needs
-the same -3.75 ppm (fold-period search on both captures: best between -4 and
+the same -3.75 ppm (search over the averaging period on both captures: best between -4 and
 -3.5 ppm; +-2 ppm costs about 7 %). Its centre is
 on the x.5 MHz raster (2466.50 and 2439.51 MHz in these two captures, one
 channel away from the values noted for the session; 2467.51 MHz on 21, 24 and 25
@@ -279,9 +279,9 @@ in front of the receiver), flight preset, 1 s:
 | 2467.5 MHz (quiet channel) | 19.8 x | 19.5 x | 11.8 x | 5.4 x | 1.7 x | 0.5 x |
 | 2438.5 MHz | 15.0 x | 13.5 x | 6.9 x | 1.6 x | 0.8 x | 0.5 x |
 
-about 51 and 46 dB of margin at about 87 m. The slot fold also reads back only
+about 51 and 46 dB of margin at about 87 m. Averaging over the slot also reads back only
 1920 entries (0.5 s instead of 2.6 s), so a sweep is about four times faster.
-With a 0.5 ms fold the drone fills every profile position two thirds of the
+With a 0.5 ms averaging period the drone fills every profile position two thirds of the
 time: there is no noise-only part, so the SNR cannot be estimated from the
 profile; the mean power of the run is shown instead, to compare with the floor
 measured with the drone off.
@@ -385,10 +385,10 @@ delay of 51 samples between the two). Same test with the generated symbols of gr
 
 * The number of symbol peaks grouped into a detection proves nothing: one
   outlier entry gives 7 "symbols" in the flight form and 12 in the ground form
-  through the fold alone (an earlier version of this page took 5 or more as
+  through the sum over the symbols alone (an earlier version of this page took 5 or more as
   proof; that was wrong).
 * **Two thresholds, both must be passed** (`analyse()`). The global one takes
-  one noise level for the whole folding period (25th percentile of rho). The local one
+  one noise level for the whole averaging period (25th percentile of rho). The local one
   (`local_threshold()`) takes the mean of rho² over the neighbours within 3
   symbols, leaving out 2 L around the position and around each whole number of
   symbols. Interference that stands out where it falls raises its own
@@ -425,7 +425,7 @@ Real drone captures with white noise added keep their sensitivity (ground 22
 Nov, flight 21 and 24 Nov: still detected at the same noise level, +20 dB over
 the mean power).
 
-### Normalizing before the fold (offline)
+### Normalizing before the average (offline)
 
 Offline test on recorded samples (no-drone IQ at 2415-2465 MHz, 102 windows of
 1 s; drone captures of 21 and 22 Nov added at several levels, 36 windows per
@@ -496,7 +496,7 @@ one every 4 ms or more, each averaged over 16384 samples (1.07 ms at 15.36 MSa/s
 are rougher than those of E.
 
 Bench run, antenna on RX1, gain 40 dB, 2404.5 to 2479.5 MHz, off and on alternating
-at each frequency (order swapped every pass), 6 passes, 1 s folded, data and scripts
+at each frequency (order swapped every pass), 6 passes, 1 s averaged, data and scripts
 in `fa_20261125/`. The radio was not told whether the drone was off; nothing was
 confirmed in either setting.
 

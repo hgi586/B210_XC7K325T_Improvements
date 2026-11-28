@@ -79,9 +79,9 @@ function presetInfo() {
   $("preset-info").textContent = names.map((k) => {
     const p = presets[k];
     return (names.length > 1 ? `${modeName(k)} : ` : "") + `${(p.rate / 1e6).toFixed(2)} MSa/s, N ${p.n}, L ${p.l}, ` +
-      `période repliée ${p.frame_s * 1e3} ms, ${p.symbols} symboles repliés ; ${TESTED[p.tested] || p.tested}`;
+      `période moyennée ${p.frame_s * 1e3} ms, somme sur ${p.symbols} symboles ; ${TESTED[p.tested] || p.tested}`;
   }).join(" — ");
-  // the frame count is for the first preset; the others fold for as long
+  // the frame count is for the first preset; the others average for as long
   const t = Number(form.elements.frames.value) * presets[names[0]].frame_s;
   const n = countFreqs();
   const read = names.reduce((acc, k) => acc + presets[k].frame_s * presets[k].rate / presets[k].step / READ_RATE, 0);
@@ -122,7 +122,7 @@ document.querySelectorAll("[data-band]").forEach((b) => b.addEventListener("clic
   presetInfo();
 }));
 form.elements.preset.addEventListener("change", () => {
-  // keep about 1 s of folding: 400 frames of 2.5 ms, 2000 slots of 0.5 ms
+  // keep about 1 s of averaging: 400 frames of 2.5 ms, 2000 slots of 0.5 ms
   const p = firstPreset(form.elements.preset.value);
   const fr = String(Math.round(1 / p.frame_s));
   const sel = form.elements.frames;
@@ -279,7 +279,7 @@ function drawProfile() {
   if (last.adc_peak_dbfs > -1) warn.push("ADC saturé : baisser le gain");
   if (last.saturated) warn.push("profil saturé");
   if (last.bad_entries) warn.push(`${last.bad_entries} entrées illisibles`);
-  $("last-info").innerHTML = `rho (replié sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long de la période repliée ; ` +
+  $("last-info").innerHTML = `rho (somme sur ${presets[last.preset] ? presets[last.preset].symbols : "?"} symboles) le long de la période moyennée ; ` +
     `${last.frames} périodes, ${last.ppm} ppm, gain ${fmt(last.gain, 0)} dB${last.norm ? ", normalisation par bloc" : ""}, puissance moy. ${fmt(last.mean_dbfs)} dBFS, ` +
     `ADC crête ${fmt(last.adc_peak_dbfs)} dBFS ; intégration ${fmt(last.run_s, 2)} s, lecture ${fmt(last.read_s, 2)} s, ` +
     `durée totale ${fmt(last.run_s + last.read_s, 2)} s` +

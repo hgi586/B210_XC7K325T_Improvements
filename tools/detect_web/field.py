@@ -260,10 +260,10 @@ def main():
     ap.add_argument("--freq", type=float, help="video channel centre, MHz")
     ap.add_argument("--preset", default="o4_both", choices=list(b210det.COMBOS) + list(b210det.PRESETS),
                     help="o4_both: both DJI O4 forms in turn (default); o4_vol: in flight (15 kHz); o4_10: on the ground (30 kHz)")
-    ap.add_argument("--seconds", type=float, default=1.0, help="folded per dwell and per form (frames = seconds / frame)")
+    ap.add_argument("--seconds", type=float, default=1.0, help="averaged per dwell and per form (frames = seconds / frame)")
     ap.add_argument("--ppm", type=float, default=-3.75)
     ap.add_argument("--pfa", type=float, default=1e-6)
-    ap.add_argument("--norm", action="store_true", help="block normalizer of the FPGA (detect_monitor v1.1) in front of the fold")
+    ap.add_argument("--norm", action="store_true", help="block normalizer of the FPGA (detect_monitor v1.1) in front of the average")
     ap.add_argument("--ab", action="store_true", help="every dwell twice, normalizer off and on (order swapped every dwell)")
     ap.add_argument("--dwells", type=int, default=10)
     ap.add_argument("--delay", type=float, default=0, help="seconds before the first dwell")

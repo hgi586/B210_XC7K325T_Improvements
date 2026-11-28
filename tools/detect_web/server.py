@@ -9,7 +9,7 @@ only (fpga= device argument), never flashed. Set UHD_IMAGES_DIR so UHD finds
 the clone's FX3 firmware.
 
 The page sets the numerology (DJI O4 by default), the frequencies, the input
-port, the gain and the number of folded frames, starts and stops the sweep or
+port, the gain and the number of averaged frames, starts and stops the sweep or
 a dwell on one frequency, and shows what each dwell found. API (JSON):
   GET  /api/state            settings, progress, latest results and detections
   GET  /api/presets          numerologies, ports, bands

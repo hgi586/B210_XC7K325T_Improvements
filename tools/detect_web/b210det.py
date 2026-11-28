@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Host driver for the signal detectors of the K7 B210 image (detect_monitor.v,
-docs/registers.md): ofdmdet (cyclic-prefix fold with a frame profile) and
+docs/registers.md): ofdmdet (synchronous average of the cyclic-prefix correlation in a frame profile) and
 pwrdet, plus the ADC overload monitor.
 
 The radio only receives. Each dwell tunes the LO, runs ofdmdet for a number of
 frames on the raw samples of the chosen channel, reads the profile back over
 USB (about 2.6 s for 9600 entries) and runs the host chain of rfnoc-ofdmdet
-(sim/host_chain.py: symbol fold, CFAR, detection grouping) on it.
+(sim/host_chain.py: sum over the symbols, CFAR, detection grouping) on it.
 
     from b210det import Radio, PRESETS
     r = Radio(fpga="/path/to/image.bin")
@@ -26,8 +26,8 @@ import numpy as np
 
 os.environ.setdefault("UHD_LOG_FASTPATH_DISABLE", "1")
 
-# Numerologies. N, L in samples at `rate`; frame = period folded by the FPGA
-# (one entry per `step` samples over `frame_s`); symbols = K, the host fold.
+# Numerologies. N, L in samples at `rate`; frame = period averaged by the FPGA
+# (one entry per `step` samples over `frame_s`); symbols = K, summed on the host.
 # step = 4 x rate / 15.36 MSa/s keeps 9600 entries per 2.5 ms frame.
 #
 # The DJI O4 video has two forms (Mini 5, park test of 2026-11-20). In flight
@@ -47,8 +47,8 @@ PRESETS = {
     "o4_40": dict(occupied_mhz=36.03, label="DJI O4 on the ground 40 MHz (30 kHz)", rate=61.44e6, n=2048, l=144, frame_s=2.5e-3, step=16,
                   symbols=12, spacing_mhz=18.0, tested="not captured yet"),
     # LTE: 15 kHz spacing, normal CP (the first symbol of each slot has 8
-    # (10 MHz) samples more: the fold over the 7 symbols of a 0.5 ms slot
-    # is off by 2 entries on that one), slot period folded.
+    # (10 MHz) samples more: the sum over the 7 symbols of a 0.5 ms slot
+    # is off by 2 entries on that one), slot period averaged.
     "lte_5": dict(occupied_mhz=4.5, label="LTE 5 MHz", rate=7.68e6, n=512, l=36, frame_s=0.5e-3, step=4,
                   symbols=7, spacing_mhz=2.0, tested="not tested"),
     "lte_10": dict(occupied_mhz=9.0, label="LTE 10 MHz", rate=15.36e6, n=1024, l=72, frame_s=0.5e-3, step=4,
@@ -61,7 +61,7 @@ PRESETS = {
 # sample rate, so no master clock change between them). The DJI O4 may pick
 # either subcarrier spacing (flight / ground, perhaps link adaptation): sweep
 # both. The frame count of a combination is for its first preset; the others
-# fold for the same time.
+# average for the same time.
 COMBOS = {
     "o4_both": dict(label="DJI O4 in flight + on the ground 10 MHz (15 and 30 kHz)", presets=["o4_vol", "o4_10"]),
 }
@@ -77,7 +77,7 @@ def members(key):
 
 
 def frames_for(key, frames, name):
-    """frames for member `name` so it folds as long as `frames` of the first"""
+    """frames for member `name` so it averages as long as `frames` of the first"""
     first = PRESETS[members(key)[0]]
     return max(1, round(frames * first["frame_s"] / PRESETS[name]["frame_s"]))
 
@@ -143,8 +143,8 @@ def stationary(prof):
     return complex(np.median(prof[:, 0]), np.median(prof[:, 1]))
 
 
-def folded(prof, sym_entries, num_symbols, c0=0j):
-    """fold the profile over K symbols: complex C (less c0 per entry) and E
+def symbol_sum(prof, sym_entries, num_symbols, c0=0j):
+    """sum the profile over K symbols: complex C (less c0 per entry) and E
     sums per position"""
     n = prof.shape[0]
     idx = (np.arange(n)[:, None] + np.arange(num_symbols)[None, :] * sym_entries) % n
@@ -187,7 +187,7 @@ def _circ(a, b, n):
 
 def find_detections(rho, threshold, sym_entries, num_symbols, tol_entries):
     """spikes over the threshold, grouped when they are whole symbols apart
-    (the comb a burst of K symbols leaves in the folded profile)"""
+    (the comb a burst of K symbols leaves in the profile summed over the symbols)"""
     n = rho.size
     cand = list(np.flatnonzero(rho > threshold))
     if len(cand) > 2000:                     # noise far over the threshold: keep the strongest
@@ -227,7 +227,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     sym = (n + l) / step
     c0 = stationary(prof)
     e_med_raw = float(np.median(prof[:, 2])) or 1.0
-    c, e = folded(prof, int(round(sym)), k, c0)
+    c, e = symbol_sum(prof, int(round(sym)), k, c0)
     rho = np.where(e > 0, np.abs(c) / np.where(e > 0, e / 2, 1), 0.0)
     # two thresholds, both must be passed: one level for the whole frame, and
     # one per position from its neighbours (interference, see local_threshold)
@@ -249,9 +249,9 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     if power is not None:
         e_med = float(np.percentile(power, 10))
     noise_dbfs = 10 * math.log10(max(e_med, 1e-3) / fs2)
-    e_fold_med = float(np.percentile(e, 10)) or 1.0
+    e_sum_med = float(np.percentile(e, 10)) or 1.0
     frame_us = p["frame_s"] * 1e6
-    # a strong burst also leaves partial-fold peaks inside its own K symbols:
+    # a strong burst also leaves partial-sum peaks inside its own K symbols:
     # mask anything weaker that starts within K symbols of a stronger one
     # (the DJI controller burst is 492 us or more from the video, outside)
     mask_us = k * (n + l) / rate * 1e6 + 10.0
@@ -262,10 +262,10 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
             continue
         if len(dets) == max_dets:
             break
-        excess = e[idx] / e_fold_med - 1.0
+        excess = e[idx] / e_sum_med - 1.0
         r = float(rho[idx])
         # SNR in the sampled band. rho of a burst present at this position in
-        # every folded frame is S / (S + N): smooth on weak bursts, but it
+        # every averaged frame is S / (S + N): smooth on weak bursts, but it
         # levels off near 0.95 (receiver impairments). The energy excess over
         # the median is noisy on weak bursts and right on strong ones.
         snr_rho = 10 * math.log10(r / (1 - r)) if 0 < r < 0.999 else None
@@ -275,8 +275,8 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
         # solid: at least SOLID x the thresholds (margin set on a no-drone run,
         # docs/detect-web.md) and still over the global one without its
         # strongest symbol. One
-        # outlier entry (an interference burst) passes the folded threshold
-        # and, through the fold alone, even shows K spikes a symbol apart
+        # outlier entry (an interference burst) passes the global threshold
+        # and, through the sum over the symbols alone, even shows K spikes a symbol apart
         # ("comb" proves nothing), but it does not survive this.
         ks = (idx + np.arange(k) * int(round(sym))) % prof.shape[0]
         ck = prof[ks, 0] + 1j * prof[ks, 1] - c0
@@ -302,7 +302,7 @@ def analyse(prof, meta, pfa=1e-6, max_dets=8):
     plot = [float(rho[edges[i]:edges[i + 1]].max()) for i in range(nb)]
     plot_thr = [float(thr_pos[edges[i] + int(np.argmax(ratio[edges[i]:edges[i + 1]]))]) for i in range(nb)]
     # mean power over the whole run (signal + noise): with the 0.5 ms slot
-    # fold a drone in flight fills every position two thirds of the time, so
+    # as averaging period a drone in flight fills every position two thirds of the time, so
     # the profile has no noise-only part; compare this with the noise floor
     # measured with the drone off
     mean = float(prof[:, 2].mean()) * scale if power is None else float(np.mean(power))

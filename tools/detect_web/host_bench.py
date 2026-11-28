@@ -9,7 +9,7 @@
 Measures, with the radio connected (nothing transmitted):
   1. opening the device (image loaded into the FPGA's RAM if it differs)
   2. register reads and writes per second over USB (peek64 / poke32)
-  3. one dwell of each DJI O4 form (1 s folded): acquisition, profile
+  3. one dwell of each DJI O4 form (1 s averaged): acquisition, profile
      readout, host analysis, and the sweep time it implies
   4. host CPU: analyse() on both profile sizes, Zadoff-Chu learning on a
      synthetic 60 ms burst train
@@ -73,7 +73,7 @@ def bench_registers(r):
 
 
 def bench_dwells(r, a):
-    print("3. One dwell per DJI O4 form (1 s folded each), and the sweep time it implies", flush=True)
+    print("3. One dwell per DJI O4 form (1 s averaged each), and the sweep time it implies", flush=True)
     per_freq = 0.0
     profiles = {}
     for name in ("o4_vol", "o4_10"):
