@@ -162,6 +162,7 @@ Full instructions: `docs/user-guide.md`. Register map: `docs/registers.md`.
 | `sw/dsp_models/` | Python reference models used for bit-exact tests |
 | `tools/` | `gnss_status`, `pps_probe`, `adc_status`, `baseline.sh`, `gpif_stress.py`, `droop_test.py`, `wb_test.py`, `tx_test.py` (stock UHD) |
 | `tools/detect_web/` | Web interface for the signal detectors (detector image only): sweep, detections, levels (`docs/detect-web.md`) |
+| `tools/cyberether_demo/` | CyberEther flowgraph showing the cyclic-prefix average on a flight recording (NumPy, not the FPGA) |
 | `docs/` | User guide, register map, build instructions, technical notes |
 | `release/` | Prebuilt image, checksum and release notes |
 
