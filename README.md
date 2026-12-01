@@ -19,6 +19,26 @@ tools are GPL-3.0. The documentation of the detectors (`docs/detect-web.md`,
 the board (`--args "type=b200,fpga=/path/to/image.bin"`). Trying this image
 cannot brick a board; unplugging it or loading another image undoes it.
 
+## Signal detectors (this branch)
+
+This branch, `detect-cores`, adds signal detectors in the FPGA on the raw
+receive samples, made to find the video link of a DJI drone (OcuSync 4, tested
+with a DJI Mini 5) under the noise. **Receive only.**
+
+| What | Where |
+|---|---|
+| FPGA image with the detectors (prerelease, loaded in RAM like the image above) | [Release `detect-925eb6a`](https://github.com/hgi586/B210_XC7K325T_Improvements/releases/tag/detect-925eb6a): `b210_k7_detect_925eb6a.bin`, timing report, SHA-256 |
+| Verilog of the detectors | [`fpga/lib/detect/`](fpga/lib/detect): `ofdmdet_core.v` (cyclic-prefix correlation averaged over a period), `pwrdet_core.v` (power), `blocknorm.v` (64-sample block normalizer, off by default); [`fpga/top/b200/detect_monitor.v`](fpga/top/b200/detect_monitor.v) (user registers 96–127) and [`fpga/top/b200/zc_monitor.v`](fpga/top/b200/zc_monitor.v) (Zadoff-Chu correlator, registers 128–136) |
+| Testbenches and bit-exact models | `fpga/sim/`, `sw/dsp_models/` |
+| Host program (web page and terminal) | [`tools/detect_web/`](tools/detect_web), guide [`docs/detect-web.md`](docs/detect-web.md), registers [`docs/registers.md`](docs/registers.md) |
+| Report: how the link was analysed and what was built | [`docs/o4-report/`](docs/o4-report) (Markdown and PDF) |
+| Article, summary and slides | [`docs/article/`](docs/article) |
+| Offline analysis programs (RFUAV recordings) | [`tools/o4_analysis/`](tools/o4_analysis) |
+| Demo of the averaging in CyberEther, on a recording | [`tools/cyberether_demo/`](tools/cyberether_demo) |
+
+The rest of this page describes the base image (GPS, PPS, USB interface,
+receive chain), which the detector image also contains.
+
 ## What you get
 
 | | Vendor image | This image |
@@ -156,12 +176,14 @@ Full instructions: `docs/user-guide.md`. Register map: `docs/registers.md`.
 |---|---|
 | `fpga/top/b200/` | Board top level (7-series port of the Ettus `b200`), pin constraints, new blocks (GPS, PPS, monitors) |
 | `fpga/lib/` | The Ettus USRP FPGA library files this design uses |
+| `fpga/lib/detect/` | Signal detector cores (`ofdmdet_core.v`, `pwrdet_core.v`, `blocknorm.v`) |
 | `fpga/ip/` | Vivado clock IP (`.xci`) |
 | `fpga/scripts/` | Non-project Vivado build (`build.tcl`, `sources.tcl`) |
 | `fpga/sim/` | Icarus Verilog testbenches, full-design elaboration check, Vivado xsim test of the FIFOs |
 | `sw/dsp_models/` | Python reference models used for bit-exact tests |
 | `tools/` | `gnss_status`, `pps_probe`, `adc_status`, `baseline.sh`, `gpif_stress.py`, `droop_test.py`, `wb_test.py`, `tx_test.py` (stock UHD) |
 | `tools/detect_web/` | Web interface for the signal detectors (detector image only): sweep, detections, levels (`docs/detect-web.md`) |
+| `tools/o4_analysis/` | Offline analysis programs of the DJI O4 link (RFUAV recordings) |
 | `tools/cyberether_demo/` | CyberEther flowgraph showing the cyclic-prefix average on a flight recording (NumPy, not the FPGA) |
 | `docs/` | User guide, register map, build instructions, technical notes |
 | `release/` | Prebuilt image, checksum and release notes |
